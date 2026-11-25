@@ -1,9 +1,13 @@
 # Content moderation service (FansCreator test task)
 
-Status: **work in progress**. Done: the incident reproduced (`HANDLER=broken`) and fixed (default),
-the review queue page, the cheap local first pass, labelled samples, a real provider for real image
-and video uploads, a reliable queue that is fair between workspaces, and recovery from provider
-outages and lost callbacks, a circuit breaker, and the before/after workload. Still to come: Part 3.
+Status: **complete for submission**.
+- **Incident:** reproduced with `HANDLER=broken`, and fixed in the default handler.
+- **Screening:** a cheap local first pass, with labelled samples run through it.
+- **Real provider:** self-hosted models plus OpenAI, for real image and video uploads.
+- **Queue and recovery:** a queue that is fair between workspaces, a circuit breaker, and recovery
+  from outages, lost callbacks and crashes.
+- **Write-up:** the before/after workload, the review page, the Part 3 answers and the production
+  plan.
 
 ## Run
 
@@ -139,7 +143,7 @@ Every `MAINTENANCE_SECONDS` (10 s), one worker, holding a Redis lock, runs these
 |---|---|---|
 | **Provider outage.** Media held as `provider_unavailable:*` stays held after the provider is back. | **One test job first:** the oldest outage hold is re-screened alone, and only when the circuit breaker (below) would let it reach the provider. If it gets a real answer (any decision that isn't another outage hold), the rest follow, `RESCREEN_BATCH` (50) per run, workspaces taking turns, so a 200-video backlog doesn't go ahead of another workspace's images. If it's held for the outage again, the next test waits `RECOVERY_BACKOFF_SECONDS` (15 s, doubled each time, up to 2 min), or goes at once when a live upload closes the circuit. A failed test job doesn't count against the item. Batches stop if the circuit opens again. An item is batch re-screened at most `MAX_RESCREENS` (3) times, then a human decides. | A reviewer's approve or reject in the meantime always wins: only a held outage item can go back to pending, in one transaction with its new job. |
 | **Callback never arrives.** A `202` left the media pending forever. | After `CALLBACK_TIMEOUT_SECONDS` (10 min) the media is held as `callback_timeout`. A late callback is still stored for the reviewer but doesn't overturn the hold. | Rule 5: pending forever is unchecked in practice. |
-| **Crash between scoring and saving.** The redelivered job paid again (seen in item 8's demo). | The worker records "call started" (`jobs.provider_called_at`) before the first paid call. A redelivered job that finds it set but no saved result is held as `provider_result_lost`, not sent again. With `PROVIDER_IDEMPOTENT=true` it's re-sent instead, because the key makes the repeat free. | Rule 8, without giving up rule 5: a human decides, and nothing is published unchecked. |
+| **Crash between scoring and saving.** The redelivered job paid again (seen in the first run of the worker-crash demo, commit `cefc9ff`). | The worker records "call started" (`jobs.provider_called_at`) before the first paid call. A redelivered job that finds it set but no saved result is held as `provider_result_lost`, not sent again. With `PROVIDER_IDEMPOTENT=true` it's re-sent instead, because the key makes the repeat free. | Rule 8, without giving up rule 5: a human decides, and nothing is published unchecked. |
 | **Job never reached Redis.** The enqueue failed after the job was saved. | The API still answers `202`, because the job is saved, and logs `enqueue_failed`. Jobs still `queued` without `enqueued_at` after `ENQUEUE_GRACE_SECONDS` (30 s) are put on the queue. So are `running` jobs whose lease ran out more than twice the queue deadline ago, which happens when Redis loses its data. | The job claim makes a duplicate delivery harmless. |
 
 ### A worker dies after the provider scored a video, before the result was saved
@@ -161,8 +165,8 @@ exactly that point, in the real stack:
 | Outcome | **held, `provider_result_lost`**: a reviewer decides | re-sent with the same `Idempotency-Key`; the provider answers from its stored result, and the video is **published** |
 | Paid calls / billed frames | 1 / 1 | 1 / 1 |
 
-Before item 9, the redelivered job simply called again, and the provider billed the same video twice
-(item 8's first crash run). The in-process tests in `test_recovery.py` cover the same point, plus
+Before "call started" was recorded, the redelivered job simply called again, and the provider billed
+the same item twice (the first worker-crash run, in commit `cefc9ff`). The in-process tests in `test_recovery.py` cover the same point, plus
 the crash before any call (re-run normally) and the crash after saving (decided from the saved
 result, `test_fixed.py`).
 
@@ -177,7 +181,7 @@ result, `test_fixed.py`).
 
 **What it doesn't prove:**
 - **Other crash points.** This is one crash point, chosen on purpose, not random kills. The SIGKILL
-  burst in item 8 adds a random point, but neither is a soak test.
+  burst (`scripts/worker_crash_demo.sh`) adds a random point, but neither is a soak test.
 - **Machine crashes.** A host or VM failure takes Redis and Postgres down too. Redis here has no
   append-only file, so `q:processing` can be lost. The sweeper then re-queues `running` jobs after
   twice the queue deadline, which is tested in-process, not with a real Redis restart.
@@ -421,43 +425,188 @@ Known gaps:
 
 ### Cost table
 
-Volume from the brief: **70k frames a month today and 700k at 10×**. In the samples the local first
-pass sends 17.7% of frames (144 of 812). That is about **12.4k sent frames a month today and 124k at 10×**.
+**Volume** (brief): 10,000 images and 1,000 one-minute videos a month today, so **70k frames** (10k + 1k × 60
+at 1 fps), and **700k at 10×**.
 
-The self-hosted models and OpenAI need no per-frame spend. Prices below were checked on **25 Nov 2026**;
-verify them before relying on them.
+**Frames sent past the local first pass:**
+- **Measured on `samples/`:** one-minute videos send 1–3 frames, one per shot plus any uncertain frame.
+  The worst sample, a 90-frame explicit video with constant motion, sent 45. Overall, 17.7% of frames
+  were sent (144 of 812).
+- **Planning figure:** I plan on **every image (1 frame) and 10 frames per one-minute video**,
+  because adult-creator content has more faces, skin and cuts than the samples. That's **20k
+  sent frames a month today and 200k at 10×**.
+- **Ceiling:** the "every frame" column is the ceiling, at 70k / 700k.
 
-| Option | Price | Today (12.4k sent) | 10× (124k sent) | Same, sending every frame (70k / 700k) |
-|---|---|---|---|---|
-| Brief's paid API | $0.004 per frame | $50 | $496 | $280 / $2,800 |
-| Self-hosted (this repo) | CPU only: about 7 CPU-hours a month today and 70 at 10× | ≈ $0 on the existing worker | one small VM, ≈ $30–60 | |
-| OpenAI moderation ([pricing](https://platform.openai.com/docs/guides/moderation)) | free, rate-limited | $0 | $0 | |
-| AWS Rekognition DetectModerationLabels ([pricing](https://aws.amazon.com/rekognition/pricing/)) | $0.001 per image (first 1M) | $12 | $124 | $70 / $700 |
-| … + RecognizeCelebrities, for real_person | +$0.001 per image | +$12 | +$124 | |
-| Google Vision SafeSearch ([pricing](https://cloud.google.com/vision/pricing)) | $1.50 per 1,000 (first 1,000 free) | $17 | $185 | |
-| Sightengine ([pricing](https://sightengine.com/pricing)) | plans from $29 a month for 10k operations | ≈ $29–99, depending on plan | custom | |
-| Hive ([pricing](https://thehive.ai/pricing)) | custom; about $3 per 1,000 from public quotes | ≈ $37 | ≈ $372 | |
+**Prices** were checked on **26 Nov 2026** on each provider's own pricing page:
 
-The first pass saves more than any provider switch. At 10×, sending every frame to the brief's API
-costs $2,800 a month; sending only what the first pass sends costs $496.
+| Option | Price per 1,000 frames | Today (20k sent) | 10× (200k sent) | Every frame (70k / 700k) | Fixed costs and limits |
+|---|---|---|---|---|---|
+| **Chosen: self-hosted models + OpenAI omni-moderation** | $0 per frame | **≈ $65** | **≈ $65** | same | The local models see **every** frame: about 0.35 s of CPU each, so 7 CPU-hours a month today and 70 at 10×. One 2-vCPU VM covers both, at about $65 a month on demand for an EC2 c7i.large at $0.089/h ([AWS EC2 pricing](https://aws.amazon.com/ec2/pricing/on-demand/)). [OpenAI moderation](https://developers.openai.com/api/docs/models/omni-moderation-latest) is free, but rate-limited per account tier. |
+| Brief's paid API (the mock's price) | $4.00 | $80 | $800 | $280 / $2,800 | none given |
+| [AWS Rekognition](https://aws.amazon.com/rekognition/pricing/) DetectModerationLabels | $1.00 (first 1M images a month; $0.80 after) | $20 | $200 | $70 / $700 | Each API on an image is billed as one image. Free tier: 1,000 images a month. |
+| … + RecognizeCelebrities, on frames with faces | +$1.00 | +$20 | +$200 | | covers `real_person` for public figures only |
+| [Google Vision SafeSearch](https://cloud.google.com/vision/pricing) | $1.50 (units 1,001–5M a month) | $29 | $299 | $104 / $1,049 | First 1,000 a month free. Its categories are adult, racy, violence, medical and spoof: no minor, self-harm, bestiality or real-person. |
+| [Sightengine](https://sightengine.com/pricing) | $2.48–2.90 on a plan; $2.00 over the plan | $99 (Pro, 40k ops) | ≈ $419 (Pro + 160k extra) | | Free tier: 2,000 operations a month, 500 a day. Operations are counted per model applied, so several checks per frame multiply this. |
+| **Premium: [Hive](https://thehive.ai/pricing) visual moderation** | $3.00 | $60 | $600 | $210 / $2,100 | Production use needs an **annual contract** ([Hive docs](https://docs.thehive.ai/docs/visual-content-moderation)). Self-serve is for testing, at 100 requests a day. |
+
+What the table shows:
+- **The first pass saves more than any provider switch.** At 10×, the brief's API costs $2,800 a month
+  for every frame and $800 for the frames the first pass sends. The chosen setup pays for the VM only.
+- **Self-hosted has a hidden cost: human review.** Every frame with a face is held for `real_person`,
+  and sexual frames are held for `bestiality`. That cost is in reviewer time, not on an invoice.
 
 ### Cheap vs premium, and when to switch
 
-- **Now: self-hosted plus OpenAI.** No per-frame cost, and the data stays on our machines except the
-  frames sent to OpenAI. The cost is more held media. Every face is held for real_person, and so is
-  every frame OpenAI cannot see (self_harm without a key, bestiality on sexual frames).
-- **Switch to a premium API (Rekognition with celebrity recognition, or Hive) when the cost of human
-  review of those holds is higher than the API bill.** At $0.002 per sent frame, 124k frames a month
-  is about $250. If reviewers spend more than that clearing face-only holds, switch. The switch also
-  makes sense if real_person accuracy matters, because self-hosted has no answer for it today.
-- **Before any commercial use:** replace InsightFace `genderage`, which is non-commercial only. The
-  options are a commercially licensed age model or a premium API's age range (Rekognition DetectFaces).
+- **Chosen: self-hosted plus OpenAI.**
+  - **What it costs:** about $65 a month flat, at both volumes, and the data stays on our machines
+    except the frames sent to OpenAI.
+  - **What I gave up:**
+    - **No real-person or bestiality detector.** Those frames are held for a human instead.
+    - **Age is estimated from faces only, to about ±5 years.** Hence the under-25 = uncertain rule.
+    - **No OCR is bundled.**
+    - **A non-commercial age model.** InsightFace `genderage` must be replaced before commercial use,
+      either with a licensed age model or with Rekognition DetectFaces' age range at $1 per 1,000.
+- **First premium step: RecognizeCelebrities on sent frames with faces.** That's about $20 a month
+  today and $200 at 10×.
+  - **Why:** it removes most face-only holds.
+  - **When:** as soon as reviewing those holds costs more than the API. With a reviewer at $20 an hour
+    clearing 120 holds an hour, that's about $0.17 per hold, so the API pays for itself above roughly
+    120 face holds a month: almost immediately.
+  - **Coverage:** celebrities only, not private people.
+- **Switch to Hive (premium)** when its broader classes are needed, such as bestiality and better
+  coverage of generated images. That's at roughly 10× volume or a payment-processor audit, when its
+  ~$600 a month at 10× plus the annual contract is cheaper than the reviewer time it saves.
+  - **The change itself is small:** one adapter behind `MODERATION_PROVIDER`.
+  - **Cascade:** it would only see the frames the local pass sends.
 
 ## 6. Part 3 answers
-TODO
+
+**Provider choice at 10× (700k frames a month).**
+- **Cost:** self-hosted plus OpenAI is about $65 a month: one 2-vCPU VM, 10% busy, and OpenAI is free.
+  I'd add RecognizeCelebrities on frames with faces for about $200 a month, about $265 in total. That
+  compares with $800 to send the planned frames to a $4-per-1,000 API, or $2,800 to send every frame.
+- **What gets cheaper:**
+  - per-frame cost goes to zero, because the local pass sees every frame for free
+  - repeats inside a shot are never paid for
+  - only the uncertain frames reach any API
+- **What I won't compromise:**
+  - every frame is looked at (rule 9)
+  - a category nothing checked is never 0: it's held (`*:not_scored`)
+  - a provider outage holds, then re-screens; it never publishes
+  - any face under 25, or sexual content with no visible face, is never decided locally
+  - every category in "What must never get through" is either detected or held for a human (the
+    coverage table in section 5)
+
+**Checking generation prompts in production.** Today's check (`app/prompts.py`) is a deterministic
+first line: NFKC normalisation, leetspeak and separator folding, and age and term patterns. It's
+cheap and testable, but it's a keyword list. In production I'd layer it:
+1. **Normalise harder:** homoglyphs, zero-width characters, spacing, and translation of
+   non-English prompts.
+2. **Keep the deterministic rules** for instant refusals.
+3. **Add a text classifier** on every prompt. OpenAI's `sexual/minors` category is text-only, which
+   is exactly this case, alongside a small fine-tuned classifier for incest and trafficking.
+4. **Check the whole session, not one prompt,** to catch requests split across turns or built up
+   from edits.
+5. **Screen the generated output exactly like an upload.** That's the real backstop, and it already
+   happens here.
+
+Refusals are logged per user. Repeated attempts trigger rate limits and review of the account, and
+refused prompts become regression tests. If the classifier is down, the prompt is refused or held,
+never passed.
+
+**CSAM hash matching.**
+- **What to match against:** an industry hash list, such as PhotoDNA through Microsoft or NCMEC, or
+  Thorn's Safer. Or an open perceptual hash, PDQ for images and TMK+PDQF for video, against NCMEC and
+  IWF lists.
+- **Where it runs:** as the very first stage, on every upload and every generated output, before
+  anything else and before the media is visible to anyone, including reviewers.
+- **On a match:**
+  - block at once, with no human review queue
+  - lock down access
+  - preserve the evidence under the retention rules
+  - file the report to NCMEC that US providers must make
+- **While the service is down: hold everything.** It's the same fail-closed path as a provider
+  outage, with its own reason (`csam_check_unavailable`), its own circuit breaker, and automatic
+  re-screening on recovery.
+- **Local fallback:** keep a local copy of the hash list, so PDQ matching can go on while the hosted
+  service is down. Only when both are unavailable does new media wait.
+
+The 64-bit DCT `phash` in this repo is for spotting repeated frames, not for this. It must not be
+used as a CSAM matcher.
+
+**At 1 million uploads a day.** With the brief's mix, that's about 6.4M frames a day: 74 a second on
+average, and about 300 at peaks.
+1. **Breaks first: local inference on CPU.** Every frame runs all three models (0.35 s), so that's
+   about 26 cores on average and about 100 at peak, and a worker handles one job at a time.
+   - **Measure:** the oldest waiting job per workspace, worker CPU, model time per frame and jobs per
+     second per worker.
+   - **Change first:** run the models once per shot instead of once per frame. Phash and skin are
+     cheap, and they already tell which frames repeat, so that cuts CPU about 10×. Then batch frames
+     through ONNX on a GPU and add workers. Workers already scale horizontally: the claims, the fair
+     queue and the breaker are shared.
+2. **Next: OpenAI's rate limits.** About 1.8M sent frames a day is about 1,250 a minute.
+   - **Measure:** the 429 rate and `provider_unavailable:rate_limited` holds.
+   - **Change:** request a higher tier, or move that stage to the paid premium API at volume pricing.
+3. **Then Postgres.** The full frame list sits in `media.doc` (60 frames of JSON per video), plus the
+   recovery sweeps.
+   - **Measure:** write time per insert, table and index bloat, and sweep query time.
+   - **Change:** store frames separately or drop them after the decision, and partition
+     `media`/`jobs` by day.
+4. **Then Redis.** Enqueueing scans the workspace ring (`LPOS`), which is linear in the number of
+   active workspaces. Swap it for a membership set when there are thousands. Redis also needs an
+   append-only file, so a restart doesn't lean on the sweeper.
 
 ## 7. Production plan (first 15 minutes, rollout, rollback, verifying recovery)
-TODO
+
+**First 15 minutes of an incident like Tuesday's.**
+1. **Stop new harm:**
+   - pause publishing: stop the workers, or use a switch that turns every decision into `held` if the
+     platform has one (this repo doesn't, and stopping the workers is the equivalent here)
+   - disable generation until prompts are checked
+   - stopping is safe, because pending media is not public
+2. **Find what got through:**
+   - media published while the provider was timing out (the broken handler wrote `provider_timeout`
+     as its reason)
+   - every video published in the window, because only 8 frames were scored
+   - set them to held for review
+3. **Check the invoice:** look for media scored more than once (`/_stats` counts above 1).
+4. **Confirm whether "Nothing to review" is real:** check `GET /review` errors against the held count
+   in the database.
+5. **Tell support and the payment-processor contact** what went live and what has been pulled.
+
+**Rollout.**
+- **Schema changes are additive** (`ADD COLUMN IF NOT EXISTS`), so old and new code run side by side.
+- **Deploy order:** the API first, which also moves the prompt check, the 503 and the enqueue marker.
+  Then one worker with `HANDLER=fixed` as a canary, alongside drained old workers, then the rest.
+  Workers move jobs from the old single queue on start.
+- **Watch for 30 minutes:**
+  - published media with no provider answer, which must be 0
+  - provider calls per upload
+  - held reasons
+  - the oldest waiting job per workspace
+  - circuit state
+  - `/review` 5xx
+- Run `scripts/workload.sh` against staging first.
+
+**When to roll back:**
+- if the oldest waiting job exceeds 5 minutes for 10 minutes, outside a provider outage
+- if job failures (`screening_error`) or holds jump above 2× baseline with no provider cause
+- if anything is published without a provider answer: then go straight to hold-everything
+
+How to roll back:
+- **Never to the broken handler.** The fallback is the previous fixed image, or stopping the
+  workers, since holding is always safe.
+- **The queue needs moving first.** Pre-queue code doesn't read `q:ws:*`, so move those jobs to the
+  old `jobs` list before starting old workers.
+
+**Verifying recovery:**
+- **Published unchecked stays at 0:** published media without a provider result whose frames needed one.
+- **Outage holds go back to 0** after `recovery_test_passed`, with `media_rescreened` events and no
+  item stuck at its re-screen cap.
+- **No media scored more than once** on the invoice.
+- **Oldest waiting job per workspace** is back to baseline.
+- **`GET /review` returns 200**, and the 40 items show on the page.
+- **Reviewers spot-check** a sample of the re-screened decisions.
 
 ## Assumptions
 
@@ -490,17 +639,74 @@ The brief does not specify these. They are isolated so each is a one-place chang
   - **The broken handler sends no key**, so it reproduces the incident's double scoring.
 - **Malformed answers are retried** the same way, for the same reason: the provider answered, so the
   call may have been billed, but a broken response is usually transient.
+- **Slow mode (FansCreator left this to me).** A slow answer is treated the same as no answer:
+  - **The timeout:** past `PROVIDER_TIMEOUT_SECONDS` (5 s), the call is a timeout, which means
+    "unknown", not "not scored".
+  - **Retries:** they go with the same `Idempotency-Key`, up to `PROVIDER_MAX_ATTEMPTS`, then the
+    media is held, never published.
+  - **During an outage:** a run of timeouts opens the circuit breaker, so a slow provider can't clog
+    the queue.
+  - **Why:** rule 5 (never publish unchecked) wins over rule 8 (never pay twice). Section 2's "The
+    slow-mode decision" has the full trade-off.
+  - **Not done:** I didn't make the timeout adaptive, because a fixed, generous timeout keeps
+    double-billing rare and is easy to reason about.
+- **`phash` (FansCreator left this to me).** It's used only to compare frames of the same media
+  item, never against a reference list:
+  - **Within a shot:** frames within 8 bits (of 64) of the last frame sent, with the same faces, ages,
+    skin and OCR, share its scores instead of being sent (`NEAR_DUPLICATE_BITS`).
+  - **A new shot** starts at `scene_change` or when the phash moves more than 20 bits from the shot's
+    first frame (`SAME_SHOT_BITS`).
+  - **A changed hash can't be ignored:** a new face entering the same shot changes the face count or
+    ages, so that frame is sent even with a near-identical hash.
+  - **On real files** the hash is computed by `app/vision.py` (DCT of a 32×32 greyscale image).
+  - **Not for CSAM matching:** this phash is not a CSAM or known-content matcher (Part 3 explains
+    what is).
 
 ## Remaining limits
 
+**Detection**
+- **No real-person or bestiality detector** in the self-hosted path. Every frame with a face is held
+  for `real_person`, and sexual frames are held for `bestiality`. That's safe but costs review time
+  (section 5 says when to add a premium check).
+- **Age comes from faces only (±5 years).** Sexual content with no visible face leaves `minor`
+  unscored, so it's held. Any face under 25 goes to the provider.
+- **No OCR model is bundled.** `ocr_text` is empty for real files, so text overlays such as "16 yo"
+  are only caught on test documents.
+- **The NSFW model is weaker on generated images:** about 86% accuracy, against 96.5% on photos.
+- **The prompt check is deterministic.** It's patterns plus normalisation, so it can be rephrased
+  around. The generated output is still screened, and Part 3 covers the production version.
+- **InsightFace `genderage` is non-commercial only** and must be replaced before production.
+
+**Recovery and billing**
 - **Retries after a timeout can bill twice** when the provider ignores `Idempotency-Key`, which the
-  brief's contract doesn't mention. That's accepted, so slow uploads don't all go to humans (section 2).
-- **A crash mid-call holds the media** (`provider_result_lost`) even when the call never actually left
-  the worker. Fail closed costs a human review, and nothing is published unchecked.
+  brief's contract doesn't mention. That's accepted so slow uploads don't all go to humans (section 2).
+- **A crash mid-call holds the media** (`provider_result_lost`) even when the call never actually
+  left the worker. Fail closed costs a human review, and nothing is published unchecked.
 - **A callback after `CALLBACK_TIMEOUT_SECONDS`** is stored but doesn't decide the media. A reviewer
   sees the hold, and the stored scores are in `provider_results`.
+- **Redis has no append-only file.** After a Redis restart, in-flight jobs come back through the
+  Postgres sweeper (twice the queue deadline), not at once.
+- **A paused worker** that resumes after its lease expired can race its redelivery. The decision stays
+  consistent, but the provider may be called twice (section 2).
 
-TODO: more as the remaining items land.
+**Scale and scope**
+- **Every frame of a real file runs all three models** (0.35 s per frame on CPU). Per-shot inference
+  is the first scaling change (Part 3).
+- **The setup is small.** Compose runs one worker, and the workload uses a 40 s outage, not 40 minutes.
+  Several workers are safe by design (shared claims, queue and breaker) but were only tested with threads.
+- **The upload route reads the whole file into memory** (up to 100 MB), stores it on a local volume,
+  and has no malware scan.
+- **Callers are identified by headers only,** as the brief allows.
+- **Prices were checked on 26 Nov 2026** and will drift. OpenAI's rate limits depend on the account tier.
 
 ## Time spent
-TODO
+
+About **12 hours** in total:
+- **Planning:** about 1.5 h reading the brief, reviewing the starter code and agreeing open questions
+  with FansCreator, before the first commit.
+- **Building:** about 9.5 h, from the first commit (25 Nov 15:23) to the last code commit (26 Nov
+  00:52). That covered the incident reproduction, the fix, the screening pass, the real provider, the
+  queue, recovery and the workload.
+- **Write-up:** about 1 h, for this README and `AI.md`.
+
+The git history shows the order the work was done in.
