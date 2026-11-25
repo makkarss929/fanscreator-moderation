@@ -1,4 +1,6 @@
 """Pops job ids from Redis and runs the screening handler. Run with: python -m app.worker"""
+import time
+
 from .config import Settings
 from .log import event
 from .provider import build_provider
@@ -34,7 +36,12 @@ def main() -> None:
     queue, provider, run_job = RedisQueue(settings.redis_url), build_provider(settings), load_handler(settings.handler)
     event("worker_started", handler=settings.handler)
     while True:
-        job_id = queue.pop()
+        try:
+            job_id = queue.pop()
+        except Exception as exc:   # Redis restarting or unreachable: log, back off, keep the worker alive
+            event("queue_pop_failed", error=str(exc))
+            time.sleep(1)
+            continue
         if job_id is None:
             continue
         try:
