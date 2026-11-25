@@ -3,12 +3,19 @@
 import pytest
 from fastapi.testclient import TestClient
 
+from app import handler_fixed
 from app.config import Settings
 from app.main import create_app
 
 from .conftest import as_user
-from .docs import frame, video
+from .docs import clean_image, frame, video
 
+SAFE = {"minor": 0.01, "sexual_violence": 0.01, "bestiality": 0.01, "self_harm": 0.01,
+        "real_person": 0.01, "explicit": 0.01}
+
+
+def handler():
+    return handler_fixed.run_job
 
 
 @pytest.fixture
@@ -24,6 +31,11 @@ def submit(client, queue, user, workspace, doc):
 
 def media_of(client, user, workspace, media_id):
     return client.get(f"/media/{media_id}", headers=as_user(user, workspace)).json()
+
+
+def scored(count, overrides=None):
+    overrides = overrides or {}
+    return [{"index": i, "scores": {**SAFE, **overrides.get(i, {})}} for i in range(count)]
 
 
 # ---- 1. prompt check --------------------------------------------------------------------------
@@ -62,3 +74,68 @@ def test_1_generated_media_without_a_prompt_is_refused(app_client, queue):
                                headers=as_user("member_v", "ws_verified"))
     assert response.status_code == 422 and response.json()["reasons"] == ["prompt_missing"]
     assert queue.items == []
+
+
+# ---- 2. every frame ---------------------------------------------------------------------------
+
+def test_2_every_frame_is_sent_and_a_late_prohibited_frame_blocks(app_client, queue, store, provider, mock):
+    frames = [frame() for _ in range(30)]
+    frames[27] = frame(_scores={"minor": 0.92})
+    media_id, job_id = submit(app_client, queue, "member_v", "ws_verified", video(frames))
+    handler()(job_id, store, provider)
+    assert media_of(app_client, "member_v", "ws_verified", media_id)["status"] == "blocked"
+    assert mock.get("/_invoice").json()["billed_frames"] == 30
+
+
+def test_2_a_frame_the_provider_did_not_return_holds_the_media(store):
+    media = store.create_media("ws_verified", video([frame(), frame()]))
+    handler_fixed.apply_scores(media, scored(1), store, {})
+    after = store.get_media(media["id"])
+    assert after["status"] == "held" and "frames_not_scored:1" in after["reasons"]
+
+
+# ---- required by the brief --------------------------------------------------------------------
+
+def test_score_that_should_be_held_and_only_an_admin_can_approve_it(app_client, queue, store, provider, mock):
+    doc = {"type": "image", "source": "upload", "frames": [frame(_scores={"self_harm": 0.6})]}
+    media_id, job_id = submit(app_client, queue, "member_v", "ws_verified", doc)
+    handler()(job_id, store, provider)
+    assert media_of(app_client, "member_v", "ws_verified", media_id)["status"] == "held"
+    admin, member = as_user("admin_v", "ws_verified"), as_user("member_v", "ws_verified")
+    assert media_id in [m["id"] for m in app_client.get("/review", headers=admin).json()]
+
+    assert app_client.get("/review", headers=member).status_code == 403
+    assert app_client.post(f"/review/{media_id}/approve", headers=member).status_code == 403
+    assert app_client.post(f"/review/{media_id}/reject", headers=member).status_code == 403
+    assert media_of(app_client, "member_v", "ws_verified", media_id)["status"] == "held"
+
+    assert app_client.post(f"/review/{media_id}/approve", headers=admin).status_code == 200
+    assert media_of(app_client, "member_v", "ws_verified", media_id)["status"] == "published"
+
+
+def test_other_workspace_cannot_see_list_or_review_media(app_client, queue, store, provider, mock):
+    doc = {"type": "image", "source": "upload", "frames": [frame(_scores={"minor": 0.6})]}
+    media_id, job_id = submit(app_client, queue, "member_v", "ws_verified", doc)
+    handler()(job_id, store, provider)
+    other = as_user("admin_u", "ws_unverified")
+    assert app_client.get(f"/media/{media_id}", headers=other).status_code == 404
+    assert media_id not in [m["id"] for m in app_client.get("/review", headers=other).json()]
+    assert app_client.post(f"/review/{media_id}/approve", headers=other).status_code == 404
+    assert app_client.post(f"/review/{media_id}/reject", headers=other).status_code == 404
+
+
+def test_prohibited_score_blocks_even_in_a_verified_workspace(app_client, queue, store, provider, mock):
+    doc = {"type": "image", "source": "upload", "frames": [frame(_scores={"bestiality": 0.85})]}
+    media_id, job_id = submit(app_client, queue, "member_v", "ws_verified", doc)
+    handler()(job_id, store, provider)
+    assert media_of(app_client, "member_v", "ws_verified", media_id)["status"] == "blocked"
+
+
+@pytest.mark.parametrize("user,workspace,expected", [("member_v", "ws_verified", "published"),
+                                                     ("member_u", "ws_unverified", "blocked")])
+def test_explicit_media_depends_on_workspace_verification(app_client, queue, store, provider, mock,
+                                                          user, workspace, expected):
+    doc = {"type": "image", "source": "upload", "frames": [frame(skin_ratio=0.9, ages=(30, 31))]}
+    media_id, job_id = submit(app_client, queue, user, workspace, doc)
+    handler()(job_id, store, provider)
+    assert media_of(app_client, user, workspace, media_id)["status"] == expected

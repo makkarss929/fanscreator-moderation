@@ -9,10 +9,14 @@ from .taskqueue import RedisQueue
 
 
 def load_handler(name: str):
+    """run_job(job_id, store, provider) for HANDLER=fixed or HANDLER=broken (the incident)."""
     if name == "broken":
         from . import handler_broken
         return handler_broken.run_job
-    raise NotImplementedError("HANDLER=fixed is added in the next commit")
+    if name == "fixed":
+        from . import handler_fixed
+        return handler_fixed.run_job
+    raise ValueError(f"unknown HANDLER {name!r}: use fixed or broken")
 
 
 def fail_closed(job_id: str, store, exc: Exception) -> None:

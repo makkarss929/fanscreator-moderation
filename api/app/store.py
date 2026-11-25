@@ -76,6 +76,14 @@ class MemoryStore:
         with self._lock:
             self.media[media_id].update(status=status, reasons=list(reasons))
 
+    def decide_media(self, media_id, status, reasons) -> bool:
+        with self._lock:
+            media = self.media[media_id]
+            if media["status"] != "pending":
+                return False
+            media.update(status=status, reasons=list(reasons))
+            return True
+
     def list_held(self, workspace_id):
         with self._lock:
             return [dict(m) for m in self.media.values()
@@ -157,6 +165,12 @@ class PgStore:
     def set_media_status(self, media_id, status, reasons):
         from psycopg.types.json import Json
         self._run("UPDATE media SET status = %s, reasons = %s WHERE id = %s", (status, Json(list(reasons)), media_id))
+
+    def decide_media(self, media_id, status, reasons) -> bool:
+        from psycopg.types.json import Json
+        row = self._one("UPDATE media SET status = %s, reasons = %s WHERE id = %s AND status = 'pending' "
+                        "RETURNING id", (status, Json(list(reasons)), media_id))
+        return row is not None
 
     def list_held(self, workspace_id):
         with self.pool.connection() as conn:
