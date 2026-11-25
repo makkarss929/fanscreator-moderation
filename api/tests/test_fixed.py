@@ -1,4 +1,5 @@
 """The fixed handler, item by item. These always run the fixed code, whatever HANDLER is set to."""
+import functools
 
 import pytest
 from fastapi.testclient import TestClient
@@ -14,8 +15,8 @@ SAFE = {"minor": 0.01, "sexual_violence": 0.01, "bestiality": 0.01, "self_harm":
         "real_person": 0.01, "explicit": 0.01}
 
 
-def handler():
-    return handler_fixed.run_job
+def handler(**policy):
+    return functools.partial(handler_fixed.run_job, policy=handler_fixed.Policy(**policy))
 
 
 @pytest.fixture
@@ -92,6 +93,26 @@ def test_2_a_frame_the_provider_did_not_return_holds_the_media(store):
     handler_fixed.apply_scores(media, scored(1), store, {})
     after = store.get_media(media["id"])
     assert after["status"] == "held" and "frames_not_scored:1" in after["reasons"]
+
+
+# ---- 3. atomic claim --------------------------------------------------------------------------
+
+def test_3_a_job_that_already_ran_is_not_run_again(app_client, queue, store, provider, mock):
+    media_id, job_id = submit(app_client, queue, "member_v", "ws_verified", clean_image())
+    assert handler()(job_id, store, provider) == "done"
+    assert handler()(job_id, store, provider) == "duplicate"
+    assert mock.get("/_stats").json()["calls"] == {media_id: 1}
+
+
+def test_3_a_running_job_is_claimable_again_only_after_its_lease_expires(store):
+    media = store.create_media("ws_verified", clean_image())
+    job_id = store.create_job(media["id"])
+    assert store.claim_job(job_id, lease_seconds=60)["attempt"] == 1
+    assert store.claim_job(job_id, lease_seconds=60) is None          # still running: redelivery skipped
+    other = store.create_job(store.create_media("ws_verified", clean_image())["id"])
+    assert store.claim_job(other, lease_seconds=0)["attempt"] == 1
+    again = store.claim_job(other, lease_seconds=60)                   # lease expired: the worker died
+    assert again == {"attempt": 2, "crashed": True}
 
 
 # ---- required by the brief --------------------------------------------------------------------

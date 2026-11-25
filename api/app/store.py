@@ -2,6 +2,7 @@
 tests run in milliseconds without a database; the same tests also run against Postgres (STORE=pg)."""
 import os
 import threading
+import time
 import uuid
 
 SEED_WORKSPACES = [("ws_verified", True), ("ws_unverified", False)]
@@ -36,6 +37,7 @@ CREATE TABLE IF NOT EXISTS jobs (
     created_at timestamptz NOT NULL DEFAULT now(),
     updated_at timestamptz NOT NULL DEFAULT now()
 );
+ALTER TABLE jobs ADD COLUMN IF NOT EXISTS lease_until timestamptz;
 CREATE INDEX IF NOT EXISTS media_held_idx ON media (workspace_id) WHERE status = 'held';
 """
 
@@ -83,6 +85,18 @@ class MemoryStore:
                 return False
             media.update(status=status, reasons=list(reasons))
             return True
+
+    def claim_job(self, job_id, lease_seconds):
+        now = time.monotonic()
+        with self._lock:
+            job = self.jobs.get(job_id)
+            if not job:
+                return None
+            expired = job["state"] == "running" and job.get("lease_until", 0) < now
+            if job["state"] != "queued" and not expired:
+                return None
+            job.update(state="running", attempts=job["attempts"] + 1, lease_until=now + lease_seconds)
+            return {"attempt": job["attempts"], "crashed": expired}
 
     def list_held(self, workspace_id):
         with self._lock:
@@ -171,6 +185,17 @@ class PgStore:
         row = self._one("UPDATE media SET status = %s, reasons = %s WHERE id = %s AND status = 'pending' "
                         "RETURNING id", (status, Json(list(reasons)), media_id))
         return row is not None
+
+    def claim_job(self, job_id, lease_seconds):
+        # FOR UPDATE makes a concurrent claim wait, then see the row as running and get nothing
+        return self._one(
+            "WITH prev AS (SELECT id, state FROM jobs WHERE id = %s FOR UPDATE) "
+            "UPDATE jobs SET state = 'running', attempts = jobs.attempts + 1, updated_at = now(), "
+            "    lease_until = now() + make_interval(secs => %s) "
+            "FROM prev WHERE jobs.id = prev.id AND (prev.state = 'queued' OR "
+            "    (prev.state = 'running' AND COALESCE(jobs.lease_until, '-infinity') < now())) "
+            "RETURNING jobs.attempts AS attempt, prev.state = 'running' AS crashed",
+            (job_id, lease_seconds))
 
     def list_held(self, workspace_id):
         with self.pool.connection() as conn:

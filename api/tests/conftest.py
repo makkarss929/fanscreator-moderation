@@ -103,7 +103,7 @@ def client(store, provider, queue):
 
 @pytest.fixture
 def run_job():
-    return load_handler(HANDLER)
+    return load_handler(HANDLER, Settings(handler=HANDLER))
 
 
 def as_user(user_id: str, workspace_id: str) -> dict:

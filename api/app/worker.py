@@ -1,4 +1,5 @@
 """Pops job ids from Redis and runs the screening handler. Run with: python -m app.worker"""
+import functools
 import time
 
 from .config import Settings
@@ -8,14 +9,15 @@ from .store import PgStore
 from .taskqueue import RedisQueue
 
 
-def load_handler(name: str):
+def load_handler(name: str, settings: Settings | None = None):
     """run_job(job_id, store, provider) for HANDLER=fixed or HANDLER=broken (the incident)."""
     if name == "broken":
         from . import handler_broken
         return handler_broken.run_job
     if name == "fixed":
         from . import handler_fixed
-        return handler_fixed.run_job
+        policy = handler_fixed.Policy.from_settings(settings or Settings())
+        return functools.partial(handler_fixed.run_job, policy=policy)
     raise ValueError(f"unknown HANDLER {name!r}: use fixed or broken")
 
 
@@ -37,7 +39,7 @@ def main() -> None:
     settings = Settings.from_env()
     store = PgStore(settings.database_url)
     store.init_schema()
-    queue, provider, run_job = RedisQueue(settings.redis_url), build_provider(settings), load_handler(settings.handler)
+    queue, provider, run_job = RedisQueue(settings.redis_url), build_provider(settings), load_handler(settings.handler, settings)
     event("worker_started", handler=settings.handler)
     while True:
         try:

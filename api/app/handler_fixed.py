@@ -1,22 +1,38 @@
 """The fixed screening handler (HANDLER=fixed). Each step maps to a rule in the brief or a symptom:
 
+  claim        one runner per job; a redelivery while the first attempt runs is skipped (rule 8, symptom 4)
   every frame  all frames go to the provider, not just the first 8                      (rule 9, symptom 2)
   fail closed  no usable answer from the provider means held, never published    (rule 5, symptom 1)
 
 The prompt check (rule 4, symptom 3) is in main.py.
 """
+from dataclasses import dataclass
+
 from .log import event
 from .provider import ProviderError
 from .rules import decide
 
 
-def run_job(job_id: str, store, provider) -> str:
-    """Screen one job. Returns the outcome: done, skipped, callback or held."""
+@dataclass(frozen=True)
+class Policy:
+    lease_seconds: float = 60.0
+
+    @classmethod
+    def from_settings(cls, settings) -> "Policy":
+        return cls(lease_seconds=settings.lease_seconds)
+
+
+def run_job(job_id: str, store, provider, policy: Policy = Policy()) -> str:
+    """Screen one job. Returns the outcome: done, duplicate, skipped, callback or held."""
+    claim = store.claim_job(job_id, policy.lease_seconds)
+    if claim is None:
+        event("job_skipped", job=job_id, why="already claimed or finished")
+        return "duplicate"
+
     job = store.get_job(job_id)
     media = store.get_media(job["media_id"])
-    attempt = store.start_attempt(job_id)
-    ctx = {"workspace": media["workspace_id"], "media": media["id"], "job": job_id, "attempt": attempt}
-    event("job_started", **ctx)
+    ctx = {"workspace": media["workspace_id"], "media": media["id"], "job": job_id, "attempt": claim["attempt"]}
+    event("job_started", after_crash=claim["crashed"], **ctx)
 
     if media["status"] != "pending":
         store.finish_job(job_id, "done")

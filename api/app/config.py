@@ -11,7 +11,10 @@ class Settings:
     provider_timeout: float = 5.0
     callback_url: str = "http://api:8000/provider/callback"
     webhook_secret: str = "dev-secret-change-me"
-    handler: str = "broken"                # broken | fixed (fixed is added in the next commit)
+    handler: str = "broken"                # broken (reproduces the incident) | fixed
+
+    # Fixed handler: job leases
+    lease_seconds: float = 60.0            # a running job whose lease expired may be claimed again
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -25,4 +28,5 @@ class Settings:
             callback_url=e("PROVIDER_CALLBACK_URL", cls.callback_url),
             webhook_secret=e("PROVIDER_WEBHOOK_SECRET", cls.webhook_secret),
             handler=e("HANDLER", cls.handler),
+            lease_seconds=float(e("JOB_LEASE_SECONDS", cls.lease_seconds)),
         )
