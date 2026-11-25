@@ -20,8 +20,12 @@ Callers are identified by the `X-User-Id` and `X-Workspace-Id` headers.
 docker compose run --rm api python -m pytest -q
 
 # fast loop without Docker (in-memory store, mock stand-in started on a free port)
-cd api && pip install -r requirements.txt && python -m pytest -q
+cd api && uv venv --python 3.12 .venv && uv pip install --python .venv/bin/python -r requirements.txt
+.venv/bin/python -m pytest -q
 ```
+
+Dependencies: `requirements.in` lists what the code imports; `requirements.txt` is the pinned lockfile
+(`uv pip compile --python-version 3.12 requirements.in -o requirements.txt`).
 
 ## 1. The incident, reproduced
 
