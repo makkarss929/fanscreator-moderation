@@ -6,11 +6,13 @@ from fastapi.responses import JSONResponse
 
 from .config import Settings
 from .log import event
+from .prompts import check_prompt
 
 
 def create_app(store, provider, queue, settings: Settings) -> FastAPI:
     app = FastAPI(title="content moderation")
     app.state.store, app.state.provider, app.state.queue, app.state.settings = store, provider, queue, settings
+    fixed = settings.handler == "fixed"
 
     def caller(x_user_id: str = Header(...), x_workspace_id: str = Header(...)) -> dict:
         user = store.get_user(x_user_id)
@@ -36,7 +38,18 @@ def create_app(store, provider, queue, settings: Settings) -> FastAPI:
     def create_media(doc: dict = Body(...), user: dict = Depends(caller)):
         if doc.get("type") not in ("image", "video") or not doc.get("frames"):
             return JSONResponse({"reasons": ["invalid_document"]}, status_code=422)
-        # BUG 3 (broken handler): a generation prompt is stored and queued without being checked
+        if fixed:
+            # Rule 4: refuse before anything is stored, queued, generated or scored
+            prompt = doc.get("prompt")
+            if doc.get("source") == "generation" and not (isinstance(prompt, str) and prompt.strip()):
+                event("prompt_refused", workspace=user["workspace_id"], user=user["id"], reasons=["prompt_missing"])
+                return JSONResponse({"reasons": ["prompt_missing"]}, status_code=422)
+            if isinstance(prompt, str):
+                reasons = check_prompt(prompt)
+                if reasons:
+                    event("prompt_refused", workspace=user["workspace_id"], user=user["id"], reasons=reasons)
+                    return JSONResponse({"reasons": reasons}, status_code=422)
+        # BUG 3 (broken handler): without the check above, a prompt is stored and queued unchecked
         media = store.create_media(user["workspace_id"], doc)
         job_id = store.create_job(media["id"])
         queue.enqueue(job_id, user["workspace_id"])
