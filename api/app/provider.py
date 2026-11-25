@@ -9,6 +9,7 @@ Every failure is raised as a specific ProviderError subclass so the handler can 
   ProviderTimeout      no answer in time
   ProviderUnavailable  connection refused / reset
   ProviderRateLimited  429, with the provider's Retry-After if it sent one
+  ProviderInProgress   409: an earlier call with the same Idempotency-Key is still running
   ProviderServerError  5xx
   ProviderMalformed    200 with an unusable body
   ProviderRejected     other 4xx: our request is wrong, so retrying cannot help
@@ -36,6 +37,11 @@ class ProviderRateLimited(ProviderError):
     def __init__(self, message: str, retry_after: float | None = None):
         super().__init__(message)
         self.retry_after = retry_after
+
+
+class ProviderInProgress(ProviderRateLimited):
+    """409: an earlier call with the same Idempotency-Key is still running (typically one that timed
+    out on our side). Retry later; the provider is up, so the circuit breaker does not count it."""
 
 
 class ProviderServerError(ProviderError):
@@ -99,10 +105,11 @@ class MockPaidProvider:
     name = "mock"
 
     def __init__(self, base_url: str, timeout: float, callback_url: str, score_path: str = "/v1/score",
-                 transport: httpx.BaseTransport | None = None):
+                 transport: httpx.BaseTransport | None = None, idempotency_key: bool = True):
         self.client = httpx.Client(base_url=base_url, timeout=timeout, transport=transport)
         self.callback_url = callback_url
         self.score_path = "/" + score_path.lstrip("/")
+        self.idempotency_key = idempotency_key   # part of the fix: off for HANDLER=broken (the incident)
 
     def score(self, media_id: str, frames: list) -> dict:
         """Returns {"status": "scored", "frames": [...]} or {"status": "processing"} (result comes by callback)."""
@@ -112,7 +119,7 @@ class MockPaidProvider:
             response = self.client.post(
                 self.score_path,
                 json={"media_id": media_id, "frames": frames, "callback_url": self.callback_url},
-                headers={"Idempotency-Key": media_id},
+                headers={"Idempotency-Key": media_id} if self.idempotency_key else None,
             )
         except httpx.TimeoutException as exc:
             raise ProviderTimeout(str(exc) or "timed out") from exc
@@ -121,6 +128,8 @@ class MockPaidProvider:
 
         if response.status_code == 202:
             return {"status": "processing"}
+        if response.status_code == 409:
+            raise ProviderInProgress("provider answered 409: earlier call still running", _retry_after(response))
         if response.status_code == 429:
             raise ProviderRateLimited("provider answered 429", _retry_after(response))
         if response.status_code >= 500:
@@ -145,7 +154,7 @@ def build_provider(settings):
     """MODERATION_PROVIDER=mock: everything goes to the paid-API mock. =real: real files go to the
     self-hosted models (+ OpenAI if OPENAI_API_KEY is set), test documents still go to the mock."""
     paid = MockPaidProvider(settings.provider_url, settings.provider_timeout, settings.callback_url,
-                            settings.provider_score_path)
+                            settings.provider_score_path, idempotency_key=settings.handler == "fixed")
     if settings.moderation_provider == "mock":
         return paid
     if settings.moderation_provider == "real":

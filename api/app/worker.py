@@ -13,13 +13,14 @@ import time
 
 from .config import Settings
 from .log import event
+from .breaker import CircuitBreaker
 from .provider import build_provider
 from .recovery import Recovery
 from .store import PgStore
 from .taskqueue import RedisQueue
 
 
-def load_handler(name: str, settings: Settings | None = None):
+def load_handler(name: str, settings: Settings | None = None, breaker=None):
     """run_job(job_id, store, provider) for HANDLER=fixed (default) or HANDLER=broken (the incident)."""
     if name == "broken":
         from . import handler_broken
@@ -27,7 +28,7 @@ def load_handler(name: str, settings: Settings | None = None):
     if name == "fixed":
         from . import handler_fixed
         policy = handler_fixed.Policy.from_settings(settings or Settings())
-        return functools.partial(handler_fixed.run_job, policy=policy)
+        return functools.partial(handler_fixed.run_job, policy=policy, breaker=breaker)
     raise ValueError(f"unknown HANDLER {name!r}: use fixed or broken")
 
 
@@ -89,15 +90,19 @@ def main() -> None:
     settings = Settings.from_env()
     store = PgStore(settings.database_url)
     store.init_schema()
-    queue, provider, run_job = RedisQueue(settings.redis_url, visibility_seconds=settings.visibility_seconds), build_provider(settings), load_handler(settings.handler, settings)
+    queue = RedisQueue(settings.redis_url, visibility_seconds=settings.visibility_seconds, fair=settings.queue_fair)
+    breaker = CircuitBreaker(queue.redis, settings.breaker_threshold, settings.breaker_open_seconds)
+    provider, run_job = build_provider(settings), load_handler(settings.handler, settings, breaker)
     event("worker_started", handler=settings.handler)
-    recovery = Recovery(store, queue, settings)
+    # recovery is part of the fix: the broken handler runs without it, as during the incident
+    recovery = Recovery(store, queue, settings, breaker=breaker) if settings.handler == "fixed" else None
     moved = queue.migrate_legacy(lambda job_id: _workspace_of(store, job_id))
     if moved:
         event("legacy_jobs_moved", jobs=moved)
     while True:
         try:
-            recovery.maybe_run()
+            if recovery is not None:
+                recovery.maybe_run()
         except Exception as exc:   # never let a recovery check stop the worker from screening
             event("recovery_failed", error=str(exc))
         try:

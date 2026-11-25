@@ -148,4 +148,4 @@ def create_app_from_env() -> FastAPI:
     settings = Settings.from_env()
     store = PgStore(settings.database_url)
     store.init_schema()
-    return create_app(store, build_provider(settings), RedisQueue(settings.redis_url), settings)
+    return create_app(store, build_provider(settings), RedisQueue(settings.redis_url, fair=settings.queue_fair), settings)

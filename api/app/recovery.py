@@ -8,10 +8,14 @@
   outage holds      media held only because the provider was unreachable (provider_unavailable:*)
                     is screened again once the provider is back:
                       1. one test job: the oldest outage hold is re-screened on its own
-                      2. if it got a real answer, the rest follow, RESCREEN_BATCH per run
+                      2. if it got a real answer, the rest follow, RESCREEN_BATCH per run, taken
+                         workspace by workspace in turn (a 200-video backlog does not go first)
                       3. if it was held for the outage again, wait RECOVERY_BACKOFF_SECONDS (doubled
-                         each time, up to 15 minutes) and try one test job again
-                    An item is re-screened at most MAX_RESCREENS times; after that a human decides.
+                         each time, up to 2 minutes) and try one test job again
+                    The test job is only sent when the circuit breaker would let it call the
+                    provider, and straight away once live traffic has closed the circuit. A failed
+                    test job does not count against the item; a batch re-screen does, and an item is
+                    re-screened at most MAX_RESCREENS times, after which a human decides.
                     A re-screen only ever turns a held item back to pending, never a decided one,
                     and a reviewer's approve or reject in the meantime wins.
 
@@ -28,13 +32,13 @@ CANARY = "q:recovery:canary"            # media id of the test job in flight
 RETRY_AT = "q:recovery:retry_at"        # no new test job before this (unix seconds)
 FAILURES = "q:recovery:failures"        # test jobs failed in a row, for the backoff
 HEALTHY = "q:recovery:healthy"          # set while the provider is known to answer
-MAX_BACKOFF_SECONDS = 900
+MAX_BACKOFF_SECONDS = 120
 HEALTHY_SECONDS = 300
 
 
 class Recovery:
-    def __init__(self, store, queue, settings, clock=time.time):
-        self.store, self.queue, self.settings, self.clock = store, queue, settings, clock
+    def __init__(self, store, queue, settings, clock=time.time, breaker=None):
+        self.store, self.queue, self.settings, self.clock, self.breaker = store, queue, settings, clock, breaker
         self.redis = queue.redis
         self.owner = f"{socket.gethostname()}:{id(self)}"
         self._next = 0.0
@@ -91,6 +95,7 @@ class Recovery:
                 return {"recovery": "test job running", "rescreened": 0}
             self.redis.delete(CANARY)
             if media is not None and is_outage_hold(media):
+                self.store.refund_rescreen(canary)     # a failed test does not use up the item's re-screens
                 failures = self.redis.incr(FAILURES)
                 wait = min(self.settings.recovery_backoff_seconds * 2 ** (failures - 1), MAX_BACKOFF_SECONDS)
                 self.redis.set(RETRY_AT, self.clock() + wait)
@@ -100,6 +105,13 @@ class Recovery:
             self.redis.set(HEALTHY, "1", ex=HEALTHY_SECONDS)
             event("recovery_test_passed", media=canary, status=media and media["status"])
 
+        if self.breaker is not None and self.breaker.is_open():
+            # the provider failed again: stop the batches (they would only be held at once and use up
+            # their re-screens) and go back to a single test job once the circuit lets calls through
+            if self.redis.delete(HEALTHY):
+                event("recovery_paused", why="circuit open")
+            return {"recovery": "circuit open", "rescreened": 0}
+
         if self.redis.exists(HEALTHY):
             ids = self.store.outage_held(self.settings.max_rescreens, limit=self.settings.rescreen_batch)
             n = sum(self._rescreen(media_id) is not None for media_id in ids)
@@ -107,7 +119,9 @@ class Recovery:
                 self.redis.delete(HEALTHY)
             return {"recovery": "rescreening" if ids else "idle", "rescreened": n}
 
-        if self.clock() < float(self.redis.get(RETRY_AT) or 0):
+        retry_at = float(self.redis.get(RETRY_AT) or 0)
+        closed_by_traffic = self.breaker is not None and retry_at and self.breaker.closed_since_failure()
+        if self.clock() < retry_at and not closed_by_traffic:
             return {"recovery": "waiting to retry", "rescreened": 0}
         for media_id in self.store.outage_held(self.settings.max_rescreens, limit=5):
             if self._rescreen(media_id, test=True) is not None:

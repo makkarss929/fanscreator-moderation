@@ -11,7 +11,7 @@ import httpx
 import pytest
 
 from app.config import Settings
-from app.provider import MockPaidProvider, ProviderTimeout
+from app.provider import MockPaidProvider, ProviderRateLimited, ProviderTimeout
 from app.recovery import Recovery
 from app.taskqueue import RedisQueue
 
@@ -117,16 +117,20 @@ def test_the_stand_in_answers_a_repeated_key_without_billing(mock, mock_url):
     assert mock.get("/_invoice").json()["billed_frames"] == 1
 
 
-def test_a_retry_after_a_client_timeout_gets_the_slow_answer_without_a_second_bill(mock, mock_url):
-    """Slow mode: the first call times out on our side but the provider finishes and bills it. The
-    retry with the same key waits for that answer instead of starting a new, billed one."""
+def test_a_retry_after_a_client_timeout_does_not_start_a_second_billed_call(mock, mock_url):
+    """Slow mode: the first call times out on our side but the provider finishes and bills it. A retry
+    with the same key while it still runs is told to come back (409); once it finished, the retry gets
+    the stored answer. Either way it is billed once."""
+    import time
     mock.post("/_control", json={"mode": "slow", "delay_ms": 600})
-    p = MockPaidProvider(mock_url, timeout=0.3, callback_url="http://unused.invalid")
+    p = MockPaidProvider(mock_url, timeout=0.2, callback_url="http://unused.invalid")
     frames = [{"skin_ratio": 0.2, "face_count": 1, "est_age": [30]}]
     with pytest.raises(ProviderTimeout):
         p.score("m-slow", frames)
-    slow_retry = MockPaidProvider(mock_url, timeout=3, callback_url="http://unused.invalid")
-    assert slow_retry.score("m-slow", frames)["status"] == "scored"
+    with pytest.raises(ProviderRateLimited):          # 409: still in progress
+        p.score("m-slow", frames)
+    time.sleep(0.6)
+    assert p.score("m-slow", frames)["status"] == "scored"
     assert mock.get("/_invoice").json()["billed_frames"] == 1
 
 
@@ -256,17 +260,51 @@ def test_other_holds_are_left_for_a_human(store, rq):
     assert Recovery(store, rq, recovery_settings()).run()["recovery"] == "idle"
 
 
-def test_an_item_is_rescreened_at_most_max_rescreens_times(app_client, queue, store, provider, mock, rq):
+def test_a_failed_test_job_does_not_use_up_the_items_rescreens(app_client, queue, store, provider, mock, rq):
     ids = outage(app_client, queue, store, provider, mock, n=1)
     now = [0.0]
-    recovery = Recovery(store, rq, recovery_settings(max_rescreens=2), clock=lambda: now[0])
-    for _ in range(2):
+    recovery = Recovery(store, rq, recovery_settings(max_rescreens=1), clock=lambda: now[0])
+    for _ in range(4):                                # four failed tests while the provider stays down
         assert recovery.run()["recovery"] == "test job sent"
         run_all(rq, store, provider, max_attempts=1)
-        recovery.run()
+        assert recovery.run()["recovery"] == "provider still down"
         now[0] += 10_000
-    assert recovery.run()["recovery"] == "idle"
-    assert store.get_media(ids[0])["status"] == "held"
+    mock.post("/_control", json={"mode": "ok"})
+    assert recovery.run()["recovery"] == "test job sent"   # still eligible
+    run_all(rq, store, provider)
+    assert store.get_media(ids[0])["status"] == "published"
+
+
+def test_an_item_is_batch_rescreened_at_most_max_rescreens_times(app_client, queue, store, provider, mock):
+    ids = outage(app_client, queue, store, provider, mock, n=1)
+    for _ in range(2):
+        job_id = store.rescreen(ids[0])
+        assert handler(max_attempts=1)(job_id, store, provider) == "held"   # still down
+    assert store.outage_held(max_rescreens=2) == []    # left for a human
+    assert store.outage_held(max_rescreens=3) == ids
+
+
+def test_no_test_job_while_the_circuit_is_open_and_one_at_once_when_traffic_closes_it(
+        app_client, queue, store, provider, mock, rq):
+    import fakeredis
+    from app.breaker import CircuitBreaker
+    ids = outage(app_client, queue, store, provider, mock, n=2)
+    now = [0.0]
+    breaker = CircuitBreaker(fakeredis.FakeRedis(decode_responses=True), threshold=1, open_seconds=10,
+                             clock=lambda: now[0])
+    recovery = Recovery(store, rq, recovery_settings(recovery_backoff_seconds=60), clock=lambda: now[0],
+                        breaker=breaker)
+    breaker.failure()
+    assert recovery.run()["recovery"] == "circuit open"
+    now[0] += 11
+    assert recovery.run()["recovery"] == "test job sent"
+    run_all(rq, store, provider, max_attempts=1)
+    breaker.failure()                                 # the test job's call failed
+    assert recovery.run()["recovery"] == "provider still down"
+    now[0] += 11
+    assert recovery.run()["recovery"] == "waiting to retry"   # backoff: 60 s
+    breaker.success()                                 # a live upload got an answer
+    assert recovery.run()["recovery"] == "test job sent"      # no need to wait out the backoff
 
 
 def test_only_one_worker_runs_recovery_at_a_time(store, rq, redis_client):
@@ -293,3 +331,17 @@ def test_a_running_job_inside_its_lease_is_not_touched(store, rq):
     store.mark_enqueued(job_id)
     store.claim_job(job_id, lease_seconds=60)
     assert Recovery(store, rq, recovery_settings(visibility_seconds=0)).run()["enqueued"] == 0
+
+
+def test_batches_stop_when_the_circuit_opens_again(app_client, queue, store, provider, mock, rq):
+    import fakeredis
+    from app.breaker import CircuitBreaker
+    ids = outage(app_client, queue, store, provider, mock, n=3)
+    mock.post("/_control", json={"mode": "ok"})
+    breaker = CircuitBreaker(fakeredis.FakeRedis(decode_responses=True), threshold=1, open_seconds=10)
+    recovery = Recovery(store, rq, recovery_settings(rescreen_batch=1), breaker=breaker)
+    recovery.run()
+    run_all(rq, store, provider)                      # the test job passes
+    breaker.failure()                                 # ... then the provider fails again
+    assert recovery.run()["recovery"] == "circuit open"
+    assert store.outage_held(max_rescreens=3) == ids[1:]  # untouched, budget intact

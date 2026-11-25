@@ -23,6 +23,7 @@ class Settings:
     max_backoff: float = 5.0               # cap, also applied to a provider's Retry-After
     lease_seconds: float = 60.0            # a running job whose lease expired may be claimed again
     visibility_seconds: float = 120.0      # an unacked job is redelivered after this; keep it above the lease
+    queue_fair: bool = True                # false: one shared FIFO list, as before (for the workload's "before")
     # A provider that honours the Idempotency-Key header (the media id) returns its stored result for a
     # repeated call instead of billing again. Unknown for the graders' mock, so off: a job redelivered
     # after a crash mid-call is held for a human instead of being sent again.
@@ -32,9 +33,14 @@ class Settings:
     maintenance_seconds: float = 10.0      # how often the checks below run
     callback_timeout_seconds: float = 600.0  # a 202 with no callback after this: held (callback_timeout)
     enqueue_grace_seconds: float = 30.0    # a job saved but not on the queue after this is put on it
-    rescreen_batch: int = 20               # outage holds re-screened per run once the test job passed
+    rescreen_batch: int = 50               # outage holds re-screened per run once the test job passed,
+                                           # taken workspace by workspace in turn
     max_rescreens: int = 3                 # then the item stays held for a human
-    recovery_backoff_seconds: float = 60.0  # after a failed test job, doubled each time, up to 15 min
+    recovery_backoff_seconds: float = 15.0  # after a failed test job, doubled each time, up to 2 min
+
+    # Circuit breaker (app/breaker.py)
+    breaker_threshold: int = 3             # outage failures in a row that open it
+    breaker_open_seconds: float = 10.0     # no calls for this long, then one probe
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -56,6 +62,7 @@ class Settings:
             max_backoff=float(e("PROVIDER_MAX_BACKOFF_SECONDS", cls.max_backoff)),
             lease_seconds=float(e("JOB_LEASE_SECONDS", cls.lease_seconds)),
             visibility_seconds=float(e("QUEUE_VISIBILITY_SECONDS", cls.visibility_seconds)),
+            queue_fair=e("QUEUE_FAIR", "true").lower() not in ("0", "false", "no"),
             provider_idempotent=e("PROVIDER_IDEMPOTENT", "false").lower() in ("1", "true", "yes"),
             maintenance_seconds=float(e("MAINTENANCE_SECONDS", cls.maintenance_seconds)),
             callback_timeout_seconds=float(e("CALLBACK_TIMEOUT_SECONDS", cls.callback_timeout_seconds)),
@@ -63,4 +70,6 @@ class Settings:
             rescreen_batch=int(e("RESCREEN_BATCH", cls.rescreen_batch)),
             max_rescreens=int(e("MAX_RESCREENS", cls.max_rescreens)),
             recovery_backoff_seconds=float(e("RECOVERY_BACKOFF_SECONDS", cls.recovery_backoff_seconds)),
+            breaker_threshold=int(e("BREAKER_THRESHOLD", cls.breaker_threshold)),
+            breaker_open_seconds=float(e("BREAKER_OPEN_SECONDS", cls.breaker_open_seconds)),
         )

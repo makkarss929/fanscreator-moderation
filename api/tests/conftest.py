@@ -101,7 +101,9 @@ def queue():
 @pytest.fixture
 def make_provider(mock_url):
     def _make(timeout: float = 0.5):
-        return MockPaidProvider(mock_url, timeout, callback_url="http://unused.invalid/provider/callback")
+        # the Idempotency-Key is part of the fix; the broken handler reproduces the incident without it
+        return MockPaidProvider(mock_url, timeout, callback_url="http://unused.invalid/provider/callback",
+                                idempotency_key=HANDLER == "fixed")
     return _make
 
 

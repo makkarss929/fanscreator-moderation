@@ -7,6 +7,8 @@
   retries      timeouts, 429s, 5xx, connection errors and malformed answers are retried
                up to max_attempts calls, with backoff; a 429's Retry-After is respected
   fail closed  no decision after the last attempt means held, never published          (rule 5, symptom 1)
+  breaker      while the provider is known to be down (breaker.py), a job that needs it is held at
+               once instead of retrying, so a burst cannot clog the queue during an outage
   save first   the provider result is stored before deciding, so a crash after scoring
                loses nothing: the redelivered job decides from the stored result
   lost result  "call started" is recorded before the first paid call. A redelivered job that finds
@@ -22,8 +24,8 @@ from dataclasses import dataclass
 
 from . import realmedia, vision
 from .log import event
-from .provider import (ProviderMalformed, ProviderRateLimited, ProviderRejected, ProviderServerError,
-                       ProviderTimeout, ProviderUnavailable)
+from .provider import (ProviderInProgress, ProviderMalformed, ProviderRateLimited, ProviderRejected,
+                       ProviderServerError, ProviderTimeout, ProviderUnavailable)
 from .rules import decide
 from .screening import frame_scores, plan
 
@@ -43,11 +45,14 @@ class Policy:
                    settings.media_dir, settings.provider_idempotent)
 
 
-RETRY_KINDS = {ProviderTimeout: "timeout", ProviderUnavailable: "unreachable", ProviderRateLimited: "rate_limited",
+RETRY_KINDS = {ProviderInProgress: "in_progress", ProviderTimeout: "timeout", ProviderUnavailable: "unreachable", ProviderRateLimited: "rate_limited",
                ProviderServerError: "server_error", ProviderMalformed: "malformed"}
 
 
-def run_job(job_id: str, store, provider, policy: Policy = Policy()) -> str:
+OUTAGE_KINDS = {"timeout", "unreachable", "server_error"}     # what the circuit breaker counts
+
+
+def run_job(job_id: str, store, provider, policy: Policy = Policy(), breaker=None) -> str:
     """Screen one job. Returns the outcome: done, duplicate, skipped, callback or held."""
     claim = store.claim_job(job_id, policy.lease_seconds)
     if claim is None:
@@ -97,23 +102,37 @@ def run_job(job_id: str, store, provider, policy: Policy = Policy()) -> str:
         event("provider_result_lost", why="earlier attempt crashed after calling the provider", **ctx)
         return _hold_and_fail(store, job_id, media, ["provider_result_lost"], ctx)
 
+    circuit = breaker.allow() if breaker is not None else "closed"
+    if circuit == "open":
+        event("provider_skipped", why="circuit open", **ctx)
+        return _hold_and_fail(store, job_id, media, ["provider_unavailable:circuit_open"], ctx)
+    attempts = 1 if circuit == "probe" else policy.max_attempts
+
     to_send = [frames[i] for i in screening.send]
     store.mark_provider_called(job_id)
     result = None
-    for call in range(1, policy.max_attempts + 1):
+    for call in range(1, attempts + 1):
         try:
             result = provider.score(media["id"], to_send)
             break
         except ProviderRejected as exc:
             event("provider_failed", kind="rejected", error=str(exc), call=call, retry=False, **ctx)
+            if breaker is not None and circuit == "probe":
+                breaker.end_probe()
             return _hold_and_fail(store, job_id, media, ["provider_rejected"], ctx)
         except tuple(RETRY_KINDS) as exc:
             kind = RETRY_KINDS[type(exc)]
-            last = call == policy.max_attempts
-            event("provider_failed", kind=kind, error=str(exc), call=call, retry=not last, **ctx)
+            opened = breaker is not None and kind in OUTAGE_KINDS and breaker.failure(probing=circuit == "probe")
+            if breaker is not None and circuit == "probe" and not opened:
+                breaker.end_probe()
+            last = call == attempts or opened
+            event("provider_failed", kind=kind, error=str(exc), call=call, retry=not last,
+                  circuit="open" if opened else circuit, **ctx)
             if last:
                 return _hold_and_fail(store, job_id, media, [f"provider_unavailable:{kind}"], ctx)
             time.sleep(_backoff(policy, call, exc))
+    if breaker is not None:
+        breaker.success()
 
     if result["status"] == "processing":
         # the provider may post the callback before this line runs; then the job is already done

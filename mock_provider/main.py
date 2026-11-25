@@ -18,7 +18,8 @@ ASSUMPTIONS (the brief does not specify these; confirm with FansCreator):
   - "calls" counts scorings that produced a result; timed-out or failed calls are not counted or billed
   - how raw signals map to label scores (score_frame below is my own simple mapping)
   - Idempotency-Key header: a repeated key gets the stored answer and is not billed again; a repeat
-    that arrives while the first call is still running waits for it. The graders' mock may ignore
+    that arrives while the first call is still running gets 409 (in progress, retry later), as
+    Stripe-style idempotency does. The graders' mock may ignore
     the header, which is why the service does not rely on it (PROVIDER_IDEMPOTENT=false).
 """
 import asyncio
@@ -89,7 +90,10 @@ async def score(body: dict, background: BackgroundTasks, idempotency_key: str | 
         return await _score(body, background)
     known = STATE["idempotent"].get(idempotency_key)
     if known is not None:
-        status, answer = await asyncio.shield(known)
+        if not known.done():
+            return JSONResponse({"error": "a request with this Idempotency-Key is in progress"},
+                                status_code=409, headers={"Retry-After": "1"})
+        status, answer = known.result()
         return JSONResponse(answer, status_code=status)
     future = asyncio.get_running_loop().create_future()
     STATE["idempotent"][idempotency_key] = future

@@ -20,6 +20,9 @@ has expired too, and the stored provider result means it is never paid for twice
 
 Every move between keys is one Lua script, so a crash between two Redis calls cannot drop or
 duplicate a job.
+
+QUEUE_FAIR=false puts every job in one shared list, first in first out, as the starter's queue did.
+It exists only so the workload can measure the "before" case (scripts/workload.sh).
 """
 import time
 
@@ -32,6 +35,9 @@ POP_BLOCK_SECONDS = 5
 SOCKET_TIMEOUT_SECONDS = POP_BLOCK_SECONDS + 10
 VISIBILITY_SECONDS = 120     # an unacked job is redelivered after this; longer than the job lease (60 s)
 MAX_DELIVERIES = 5           # then it goes to q:dead rather than crashing workers forever
+
+
+SHARED = "_all"              # the one list used when fairness is off
 
 
 def ws_key(workspace_id: str) -> str:
@@ -108,18 +114,19 @@ class Delivery:
 
 class RedisQueue:
     def __init__(self, url: str = "", client=None, visibility_seconds: float = VISIBILITY_SECONDS,
-                 max_deliveries: int = MAX_DELIVERIES):
+                 max_deliveries: int = MAX_DELIVERIES, fair: bool = True):
         if client is None:
             import redis
             client = redis.Redis.from_url(url, decode_responses=True, socket_timeout=SOCKET_TIMEOUT_SECONDS)
         self.redis = client
-        self.visibility_seconds, self.max_deliveries = visibility_seconds, max_deliveries
+        self.visibility_seconds, self.max_deliveries, self.fair = visibility_seconds, max_deliveries, fair
         self._enqueue = client.register_script(_ENQUEUE)
         self._pop = client.register_script(_POP)
         self._ack = client.register_script(_ACK)
         self._requeue = client.register_script(_REQUEUE_EXPIRED)
 
     def enqueue(self, job_id: str, workspace_id: str) -> None:
+        workspace_id = workspace_id if self.fair else SHARED
         self._enqueue(keys=[RING, ws_key(workspace_id), WAKE], args=[workspace_id, job_id])
 
     def pop(self, timeout: float = POP_BLOCK_SECONDS) -> Delivery | None:

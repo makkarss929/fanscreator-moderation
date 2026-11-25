@@ -180,7 +180,9 @@ def test_4_a_crash_after_saving_the_result_reuses_it_without_paying_again(
 
 # ---- 5. fail closed after limited retries -----------------------------------------------------
 
-@pytest.mark.parametrize("mode,kind", [("timeout", "timeout"), ("rate_limit", "rate_limited"),
+# timeout: the retries carry the same Idempotency-Key, so the stand-in answers them 409 while the first
+# call still runs ("in_progress"); without the key every attempt would time out
+@pytest.mark.parametrize("mode,kind", [("timeout", "in_progress"), ("rate_limit", "rate_limited"),
                                        ("error", "server_error"), ("malformed", "malformed")])
 def test_5_each_failure_kind_is_retried_up_to_the_limit_then_held(app_client, queue, store, provider, mock,
                                                                   mode, kind):

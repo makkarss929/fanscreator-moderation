@@ -188,3 +188,11 @@ def test_jobs_left_in_the_old_single_list_are_moved_on_startup(rq, redis_client)
     assert rq.migrate_legacy({"j1": "a", "j2": "b"}.get) == 2
     assert [job for _, job in drain(rq)] == ["j1", "j2"]
     assert redis_client.llen("jobs") == 0
+
+
+def test_with_fairness_off_one_shared_list_is_first_in_first_out(redis_client):
+    q = RedisQueue(client=redis_client, fair=False)
+    for i in range(3):
+        q.enqueue(f"big{i}", "ws_big")
+    q.enqueue("small0", "ws_small")
+    assert [job for _, job in drain(q)] == ["big0", "big1", "big2", "small0"]

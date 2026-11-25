@@ -236,7 +236,17 @@ class MemoryStore:
         with self._lock:
             held = sorted((m for m in self.media.values() if is_outage_hold(m) and m["rescreens"] < max_rescreens
                            and m["id"] not in self.results), key=lambda m: m["created_at"])
-            return [m["id"] for m in held[:limit]]
+        # workspace by workspace in turn: the oldest of each, then the second oldest of each, ...
+        rank, seen = {}, {}
+        for m in held:
+            seen[m["workspace_id"]] = seen.get(m["workspace_id"], 0) + 1
+            rank[m["id"]] = seen[m["workspace_id"]]
+        return [m["id"] for m in sorted(held, key=lambda m: (rank[m["id"]], m["created_at"]))[:limit]]
+
+    def refund_rescreen(self, media_id):
+        with self._lock:
+            media = self.media[media_id]
+            media["rescreens"] = max(0, media["rescreens"] - 1)
 
     def rescreen(self, media_id):
         """An outage hold back to pending with a new job. Returns the job id, or None if it is no longer
@@ -413,11 +423,17 @@ class PgStore:
 
     def outage_held(self, max_rescreens, limit=100):
         with self.pool.connection() as conn:
+            # workspace by workspace in turn: the oldest of each, then the second oldest of each, ...
             rows = conn.execute(
-                "SELECT m.id FROM media m WHERE " + self._OUTAGE_HOLD_SQL + " AND m.rescreens < %s "
-                "AND NOT EXISTS (SELECT 1 FROM provider_results p WHERE p.media_id = m.id) "
-                "ORDER BY m.created_at LIMIT %s", (max_rescreens, limit)).fetchall()
+                "SELECT id FROM (SELECT m.id, m.created_at, row_number() OVER "
+                "    (PARTITION BY m.workspace_id ORDER BY m.created_at) AS turn "
+                "  FROM media m WHERE " + self._OUTAGE_HOLD_SQL + " AND m.rescreens < %s "
+                "  AND NOT EXISTS (SELECT 1 FROM provider_results p WHERE p.media_id = m.id)) held "
+                "ORDER BY turn, created_at LIMIT %s", (max_rescreens, limit)).fetchall()
         return [r["id"] for r in rows]
+
+    def refund_rescreen(self, media_id):
+        self._run("UPDATE media SET rescreens = GREATEST(0, rescreens - 1) WHERE id = %s", (media_id,))
 
     def rescreen(self, media_id):
         """An outage hold back to pending with a new job, in one transaction. Returns the job id, or None
