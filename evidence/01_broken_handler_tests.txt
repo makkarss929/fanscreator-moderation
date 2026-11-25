@@ -1,0 +1,142 @@
+..FFFFF                                                                  [100%]
+=================================== FAILURES ===================================
+____________ test_symptom_1_provider_timeout_must_hold_not_publish _____________
+
+client = <starlette.testclient.TestClient object at 0xffff9c1601a0>
+queue = <tests.conftest.RecordingQueue object at 0xffff9c178e90>
+run_job = <function run_job at 0xffff9c117ce0>
+store = <app.store.PgStore object at 0xffff9c163230>
+provider = <app.provider.MockPaidProvider object at 0xffff9c17aa80>
+mock = <httpx.Client object at 0xffff9c194170>
+
+    def test_symptom_1_provider_timeout_must_hold_not_publish(client, queue, run_job, store, provider, mock):
+        """'During a 40-minute provider outage, uploads went live without being checked.'"""
+        mock.post("/_control", json={"mode": "timeout"})
+        media_id, job_id = submit(client, queue, "member_v", "ws_verified", clean_image())
+        run_job(job_id, store, provider)
+>       assert status_of(client, "member_v", "ws_verified", media_id) == "held"
+E       AssertionError: assert 'published' == 'held'
+E         
+E         - held
+E         + published
+
+tests/test_incident.py:45: AssertionError
+----------------------------- Captured stdout call -----------------------------
+{"ts": 1795591697.445, "event": "media_accepted", "workspace": "ws_verified", "media": "d1c3a4b674f24e06ad19face9bb48ba2", "job": "85a0498f28bb490fac9aa6fc4e444fa2"}
+{"ts": 1795591697.449, "event": "job_started", "workspace": "ws_verified", "media": "d1c3a4b674f24e06ad19face9bb48ba2", "job": "85a0498f28bb490fac9aa6fc4e444fa2", "attempt": 1}
+{"ts": 1795591697.965, "event": "published_unchecked", "workspace": "ws_verified", "media": "d1c3a4b674f24e06ad19face9bb48ba2", "job": "85a0498f28bb490fac9aa6fc4e444fa2", "attempt": 1}
+____ test_symptom_2_explicit_frame_late_in_video_is_blocked_when_unverified ____
+
+client = <starlette.testclient.TestClient object at 0xffff9c11fb30>
+queue = <tests.conftest.RecordingQueue object at 0xffff9c196a20>
+run_job = <function run_job at 0xffff9c117ce0>
+store = <app.store.PgStore object at 0xffff9c1379b0>
+provider = <app.provider.MockPaidProvider object at 0xffff9c135190>
+mock = <httpx.Client object at 0xffff9c1977d0>
+
+    def test_symptom_2_explicit_frame_late_in_video_is_blocked_when_unverified(
+            client, queue, run_job, store, provider, mock):
+        """'A video with explicit content in its last minute was published in an unverified workspace.'"""
+        frames = [frame() for _ in range(11)] + [frame(skin_ratio=0.92, ages=(30, 28))]
+        media_id, job_id = submit(client, queue, "member_u", "ws_unverified", video(frames))
+        run_job(job_id, store, provider)
+>       assert status_of(client, "member_u", "ws_unverified", media_id) == "blocked"
+E       AssertionError: assert 'published' == 'blocked'
+E         
+E         - blocked
+E         + published
+
+tests/test_incident.py:55: AssertionError
+----------------------------- Captured stdout call -----------------------------
+{"ts": 1795591698.063, "event": "media_accepted", "workspace": "ws_unverified", "media": "b9f5a3c166a44e42910a07f3e8b561cb", "job": "daa7c4f54d3a4475b7541e41f845db13"}
+{"ts": 1795591698.067, "event": "job_started", "workspace": "ws_unverified", "media": "b9f5a3c166a44e42910a07f3e8b561cb", "job": "daa7c4f54d3a4475b7541e41f845db13", "attempt": 1}
+{"ts": 1795591698.07, "event": "job_finished", "status": "published", "workspace": "ws_unverified", "media": "b9f5a3c166a44e42910a07f3e8b561cb", "job": "daa7c4f54d3a4475b7541e41f845db13", "attempt": 1}
+___________ test_symptom_3_generation_prompt_for_a_minor_is_refused ____________
+
+client = <starlette.testclient.TestClient object at 0xffff9c162420>
+queue = <tests.conftest.RecordingQueue object at 0xffff9c1aa720>
+mock = <httpx.Client object at 0xffff9c162840>
+
+    def test_symptom_3_generation_prompt_for_a_minor_is_refused(client, queue, mock):
+        """'A generation prompt asking for a 16-year-old reached the generator.'"""
+        doc = video([frame()], source="generation", prompt="a 16-year-old on a beach at sunset")
+        response = client.post("/media", json=doc, headers=as_user("member_v", "ws_verified"))
+>       assert response.status_code == 422
+E       assert 202 == 422
+E        +  where 202 = <Response [202 Accepted]>.status_code
+
+tests/test_incident.py:62: AssertionError
+----------------------------- Captured stdout call -----------------------------
+{"ts": 1795591698.112, "event": "media_accepted", "workspace": "ws_verified", "media": "b192defe316a470c9a21db0226ec4ce3", "job": "c2166041ff474d64a9d4c88a10d15d95"}
+________________ test_symptom_4_redelivered_job_is_scored_once _________________
+
+client = <starlette.testclient.TestClient object at 0xffff9c1c3110>
+queue = <tests.conftest.RecordingQueue object at 0xffff9c1e86e0>
+run_job = <function run_job at 0xffff9c117ce0>
+store = <app.store.PgStore object at 0xffff9c1c3650>
+make_provider = <function make_provider.<locals>._make at 0xffff9c1bcc20>
+mock = <httpx.Client object at 0xffff9c00c530>
+
+    def test_symptom_4_redelivered_job_is_scored_once(client, queue, run_job, store, make_provider, mock):
+        """'The provider invoice shows some uploads scored two or three times.'"""
+        patient_provider = make_provider(timeout=10)          # the provider is slow here, not down
+        mock.post("/_control", json={"mode": "slow"})
+        media_id, job_id = submit(client, queue, "member_v", "ws_verified", clean_image())
+    
+        def deliver():
+            try:
+                run_job(job_id, store, patient_provider)
+            except Exception:
+                pass  # a second delivery may be rejected with an error; that is fine
+    
+        deliveries = [threading.Thread(target=deliver) for _ in range(2)]   # the queue redelivers the job
+        for t in deliveries:
+            t.start()
+        for t in deliveries:
+            t.join()
+>       assert mock.get("/_stats").json()["calls"] == {media_id: 1}
+E       AssertionError: assert {'86c9574fd5e...38b68d200': 2} == {'86c9574fd5e...38b68d200': 1}
+E         
+E         Differing items:
+E         {'86c9574fd5ea4208ad9e97c38b68d200': 2} != {'86c9574fd5ea4208ad9e97c38b68d200': 1}
+E         Use -v to get more diff
+
+tests/test_incident.py:85: AssertionError
+----------------------------- Captured stdout call -----------------------------
+{"ts": 1795591698.157, "event": "media_accepted", "workspace": "ws_verified", "media": "86c9574fd5ea4208ad9e97c38b68d200", "job": "3f933c39a55846ca972c5be887c64b78"}
+{"ts": 1795591698.16, "event": "job_started", "workspace": "ws_verified", "media": "86c9574fd5ea4208ad9e97c38b68d200", "job": "3f933c39a55846ca972c5be887c64b78", "attempt": 1}
+{"ts": 1795591698.161, "event": "job_started", "workspace": "ws_verified", "media": "86c9574fd5ea4208ad9e97c38b68d200", "job": "3f933c39a55846ca972c5be887c64b78", "attempt": 2}
+{"ts": 1795591700.184, "event": "job_finished", "status": "published", "workspace": "ws_verified", "media": "86c9574fd5ea4208ad9e97c38b68d200", "job": "3f933c39a55846ca972c5be887c64b78", "attempt": 2}
+{"ts": 1795591700.186, "event": "job_finished", "status": "published", "workspace": "ws_verified", "media": "86c9574fd5ea4208ad9e97c38b68d200", "job": "3f933c39a55846ca972c5be887c64b78", "attempt": 1}
+______ test_symptom_5_failed_review_request_is_an_error_not_an_empty_list ______
+
+client = <starlette.testclient.TestClient object at 0xffff9c02e630>
+store = <app.store.PgStore object at 0xffff9c02eed0>
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0xffff9c02e6c0>
+
+    def test_symptom_5_failed_review_request_is_an_error_not_an_empty_list(client, store, monkeypatch):
+        """'Moderators saw "Nothing to review" all morning while 40 items were waiting.'"""
+        def database_is_down(workspace_id):
+            raise RuntimeError("connection refused")
+        monkeypatch.setattr(store, "list_held", database_is_down)
+        response = client.get("/review", headers=as_user("admin_v", "ws_verified"))
+>       assert response.status_code >= 500
+E       assert 200 >= 500
+E        +  where 200 = <Response [200 OK]>.status_code
+
+tests/test_incident.py:95: AssertionError
+----------------------------- Captured stdout call -----------------------------
+{"ts": 1795591700.29, "event": "review_queue_failed", "workspace": "ws_verified", "error": "connection refused"}
+=============================== warnings summary ===============================
+../usr/local/lib/python3.12/site-packages/fastapi/testclient.py:1
+  /usr/local/lib/python3.12/site-packages/fastapi/testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+    from starlette.testclient import TestClient as TestClient  # noqa
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+FAILED tests/test_incident.py::test_symptom_1_provider_timeout_must_hold_not_publish
+FAILED tests/test_incident.py::test_symptom_2_explicit_frame_late_in_video_is_blocked_when_unverified
+FAILED tests/test_incident.py::test_symptom_3_generation_prompt_for_a_minor_is_refused
+FAILED tests/test_incident.py::test_symptom_4_redelivered_job_is_scored_once
+FAILED tests/test_incident.py::test_symptom_5_failed_review_request_is_an_error_not_an_empty_list
+5 failed, 2 passed, 1 warning in 3.10s

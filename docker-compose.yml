@@ -1,0 +1,47 @@
+services:
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: moderation
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-moderation}
+      POSTGRES_DB: moderation
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U moderation"]
+      interval: 2s
+      timeout: 2s
+      retries: 20
+
+  redis:
+    image: redis:7
+
+  # Stand-in for the paid moderation API. For tests only; reviewers swap in their own.
+  mock:
+    build: ./mock_provider
+    ports: ["8001:8001"]
+    environment:
+      PROVIDER_WEBHOOK_SECRET: ${PROVIDER_WEBHOOK_SECRET:-dev-secret-change-me}
+
+  api: &api
+    build: ./api
+    ports: ["8000:8000"]
+    environment:
+      DATABASE_URL: ${DATABASE_URL:-postgresql://moderation:moderation@db:5432/moderation}
+      REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}
+      MODERATION_PROVIDER: ${MODERATION_PROVIDER:-mock}
+      PROVIDER_URL: ${PROVIDER_URL:-http://mock:8001}
+      PROVIDER_TIMEOUT_SECONDS: ${PROVIDER_TIMEOUT_SECONDS:-5}
+      PROVIDER_CALLBACK_URL: ${PROVIDER_CALLBACK_URL:-http://api:8000/provider/callback}
+      PROVIDER_WEBHOOK_SECRET: ${PROVIDER_WEBHOOK_SECRET:-dev-secret-change-me}
+      HANDLER: ${HANDLER:-broken}
+      # Used only by the test suite when it runs inside compose
+      STORE: pg
+      MOCK_URL: http://mock:8001
+    depends_on:
+      db: {condition: service_healthy}
+      redis: {condition: service_started}
+      mock: {condition: service_started}
+
+  worker:
+    <<: *api
+    ports: []
+    command: ["python", "-m", "app.worker"]

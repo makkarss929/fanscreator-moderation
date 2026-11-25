@@ -1,0 +1,96 @@
+import hashlib
+import hmac
+
+from fastapi import Body, Depends, FastAPI, Header, HTTPException, Request
+from fastapi.responses import JSONResponse
+
+from .config import Settings
+from .log import event
+
+
+def create_app(store, provider, queue, settings: Settings) -> FastAPI:
+    app = FastAPI(title="content moderation")
+    app.state.store, app.state.provider, app.state.queue, app.state.settings = store, provider, queue, settings
+
+    def caller(x_user_id: str = Header(...), x_workspace_id: str = Header(...)) -> dict:
+        user = store.get_user(x_user_id)
+        if not user or user["workspace_id"] != x_workspace_id:
+            raise HTTPException(403, "unknown user or workspace")
+        return user
+
+    def admin(user: dict = Depends(caller)) -> dict:
+        if user["role"] != "admin":
+            raise HTTPException(403, "admins only")
+        return user
+
+    def own_media(media_id: str, user: dict) -> dict:
+        media = store.get_media(media_id)
+        if not media or media["workspace_id"] != user["workspace_id"]:
+            raise HTTPException(404, "not found")   # same answer for "missing" and "someone else's"
+        return media
+
+    def public(media: dict) -> dict:
+        return {"id": media["id"], "status": media["status"], "reasons": media["reasons"]}
+
+    @app.post("/media")
+    def create_media(doc: dict = Body(...), user: dict = Depends(caller)):
+        if doc.get("type") not in ("image", "video") or not doc.get("frames"):
+            return JSONResponse({"reasons": ["invalid_document"]}, status_code=422)
+        # BUG 3 (broken handler): a generation prompt is stored and queued without being checked
+        media = store.create_media(user["workspace_id"], doc)
+        job_id = store.create_job(media["id"])
+        queue.enqueue(job_id, user["workspace_id"])
+        event("media_accepted", workspace=user["workspace_id"], media=media["id"], job=job_id)
+        return JSONResponse({"id": media["id"], "status": "pending"}, status_code=202)
+
+    @app.get("/media/{media_id}")
+    def get_media(media_id: str, user: dict = Depends(caller)):
+        return public(own_media(media_id, user))
+
+    @app.get("/review")
+    def review_queue(user: dict = Depends(admin)):
+        try:
+            return [public(m) for m in store.list_held(user["workspace_id"])]
+        except Exception as exc:
+            # BUG 5 (broken handler): a failure looks exactly like "nothing to review"
+            event("review_queue_failed", workspace=user["workspace_id"], error=str(exc))
+            return []
+
+    def review_decision(media_id: str, user: dict, status: str, note: str):
+        media = own_media(media_id, user)
+        if media["status"] != "held":
+            raise HTTPException(409, "media is not held")
+        store.set_media_status(media_id, status, media["reasons"] + [f"{note}:{user['id']}"])
+        event("review_decision", workspace=user["workspace_id"], media=media_id, status=status, by=user["id"])
+        return {"id": media_id, "status": status}
+
+    @app.post("/review/{media_id}/approve")
+    def approve(media_id: str, user: dict = Depends(admin)):
+        return review_decision(media_id, user, "published", "approved_by")
+
+    @app.post("/review/{media_id}/reject")
+    def reject(media_id: str, user: dict = Depends(admin)):
+        return review_decision(media_id, user, "blocked", "rejected_by")
+
+    @app.post("/provider/callback")
+    async def provider_callback(request: Request, x_signature: str = Header(default="")):
+        raw = await request.body()
+        expected = hmac.new(settings.webhook_secret.encode(), raw, hashlib.sha256).hexdigest()
+        if not hmac.compare_digest(expected, x_signature):
+            raise HTTPException(401, "invalid signature")
+        # TODO (next commit): apply the scores to the media. The broken handler never sends
+        # more than 8 frames, so it never receives an asynchronous result.
+        return {"ok": True}
+
+    return app
+
+
+def create_app_from_env() -> FastAPI:
+    from .provider import build_provider
+    from .store import PgStore
+    from .taskqueue import RedisQueue
+
+    settings = Settings.from_env()
+    store = PgStore(settings.database_url)
+    store.init_schema()
+    return create_app(store, build_provider(settings), RedisQueue(settings.redis_url), settings)
