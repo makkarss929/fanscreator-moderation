@@ -40,6 +40,10 @@ http://localhost:3000, one page in React + TypeScript (`web/`), served by nginx,
   still answers a failed query with `200 []`, so the page cannot tell; the fixed API returns `503`.
 - The queue refreshes every 15 s; switching user starts from a clean state, so one workspace's queue
   is never shown under another.
+- **nginx re-resolves `api` through Docker's DNS every 10 s** (`web/nginx.conf`). It used to look the
+  address up once at startup, so a recreated api container, with a new IP, left the page answering
+  `502` until `web` was restarted. That was found while checking the page after the workload runs.
+  While the API is down, the page shows the `502` as failed, never as empty.
 
 ## Tests
 
