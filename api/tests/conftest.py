@@ -22,7 +22,7 @@ from app.provider import MockPaidProvider
 from app.store import MemoryStore
 from app.worker import load_handler
 
-HANDLER = os.getenv("HANDLER", "broken")
+HANDLER = os.getenv("HANDLER", "fixed")   # HANDLER=broken reproduces the incident
 
 
 def _start_local_mock() -> str:

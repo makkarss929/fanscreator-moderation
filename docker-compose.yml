@@ -32,7 +32,7 @@ services:
       PROVIDER_TIMEOUT_SECONDS: ${PROVIDER_TIMEOUT_SECONDS:-5}
       PROVIDER_CALLBACK_URL: ${PROVIDER_CALLBACK_URL:-http://api:8000/provider/callback}
       PROVIDER_WEBHOOK_SECRET: ${PROVIDER_WEBHOOK_SECRET:-dev-secret-change-me}
-      HANDLER: ${HANDLER:-broken}
+      HANDLER: ${HANDLER:-fixed}
       # Used only by the test suite when it runs inside compose
       STORE: pg
       MOCK_URL: http://mock:8001

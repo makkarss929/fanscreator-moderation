@@ -10,7 +10,7 @@ from .taskqueue import RedisQueue
 
 
 def load_handler(name: str, settings: Settings | None = None):
-    """run_job(job_id, store, provider) for HANDLER=fixed or HANDLER=broken (the incident)."""
+    """run_job(job_id, store, provider) for HANDLER=fixed (default) or HANDLER=broken (the incident)."""
     if name == "broken":
         from . import handler_broken
         return handler_broken.run_job

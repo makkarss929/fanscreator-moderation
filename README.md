@@ -68,7 +68,24 @@ Result with the broken handler (docker compose, Python 3.12, Postgres): **5 fail
 symptom. Full output: `evidence/01_broken_handler_tests.txt`.
 
 ## 2. The fix
-TODO
+
+`HANDLER=fixed` (the default) runs `api/app/handler_fixed.py`. The five incident tests pass with it;
+`HANDLER=broken` still reproduces them. `api/tests/test_fixed.py` has focused tests for each change.
+
+| Change | Where | Rule / symptom |
+|---|---|---|
+| Generation prompts are checked on `POST /media`; a refusal is `422 {"reasons"}` and nothing is stored, queued or scored. Generated media without a prompt is refused too. | `app/prompts.py`, `app/main.py` | rule 4, symptom 3 |
+| Every frame goes to the provider. A frame the provider does not return counts as not scored, so the media is held. | `handler_fixed.run_job`, `apply_scores` | rule 9, symptom 2 |
+| A job is claimed atomically with a lease (`SELECT … FOR UPDATE`). A redelivery while it runs, or after it finished, is skipped. A job whose lease expired (worker died) can be claimed again. | `store.claim_job` | rule 8, symptom 4 |
+| The provider result is saved (`provider_results`, first write wins) before the decision. A job redelivered after a crash decides from the saved result without calling the provider again. | `store.save_scores`, `handler_fixed.run_job` | rule 8 |
+| Timeouts, 429s (honouring `Retry-After`), 5xx, connection errors and malformed answers are retried up to `PROVIDER_MAX_ATTEMPTS` calls with backoff, then the media is **held** (`provider_unavailable:<kind>`), never published. Other 4xx are not retried. | `handler_fixed.run_job` | rule 5, symptom 1 |
+| The signed callback applies the scores once; a repeated callback is acknowledged and ignored, a malformed one gets `422`, an unsigned one `401`. A callback that arrives before the worker records the `202` does not get overwritten. | `handler_fixed.apply_callback` | rules 7, 8 |
+| `GET /review` returns `503` when the query fails, so a failure never looks like an empty queue. | `app/main.py` | symptom 5 |
+| Status changes are conditional (`decide_media` only changes pending media), so a late or repeated result never overwrites an earlier decision. | `store.decide_media` | rule 8 |
+
+Not done yet (next): re-screening media held during an outage once the provider recovers, holding
+media whose callback never arrives, and the case of a worker that dies after the provider scored but
+before the result was saved.
 
 ## 3. Before and after
 TODO: media published unchecked, provider calls per upload, age of the oldest waiting job.
@@ -95,6 +112,13 @@ The brief does not specify these. They are isolated so each is a one-place chang
   The stand-in also has `rate_limit` (429) and `malformed` so my own tests can cover those responses.
 - **`/_stats` calls**: counts scorings that returned a result; timed-out and failed calls are not counted or billed.
 - **Signal-to-score mapping in the stand-in** is my own and exists only so tests have something to score.
+- **Timeouts are retried.** A timeout means "unknown", not "not scored": the provider may still finish
+  and bill the call. Retrying keeps media moving but can bill twice for a slow call; not retrying
+  would hold more media for humans. I retry up to `PROVIDER_MAX_ATTEMPTS` and keep the client timeout
+  (`PROVIDER_TIMEOUT_SECONDS`) well above the provider's normal latency. Never publishing unchecked
+  (rule 5) wins over never paying twice (rule 8) when they conflict.
+- **Malformed answers are retried** the same way, for the same reason: the provider answered, so the
+  call may have been billed, but a broken response is usually transient.
 
 ## Remaining limits
 TODO

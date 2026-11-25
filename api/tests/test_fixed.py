@@ -1,4 +1,13 @@
-"""The fixed handler, item by item. These always run the fixed code, whatever HANDLER is set to."""
+"""The fixed handler, item by item. These always run the fixed code, whatever HANDLER is set to.
+
+  1 prompt check returns 422         5 fail closed after limited retries, per error type
+  2 every frame is scored            6 the callback applies scores once and ignores repeats
+  3 a job is claimed atomically      7 /review returns 5xx when the query fails (also symptom 5)
+  4 the provider result is saved before deciding
+
+plus the brief's required tests: cross-workspace access, an unsigned callback, a member trying to
+approve, and a score that should be held for review.
+"""
 import functools
 import hashlib
 import hmac

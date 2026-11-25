@@ -11,7 +11,7 @@ class Settings:
     provider_timeout: float = 5.0
     callback_url: str = "http://api:8000/provider/callback"
     webhook_secret: str = "dev-secret-change-me"
-    handler: str = "broken"                # broken (reproduces the incident) | fixed
+    handler: str = "fixed"                 # fixed | broken (broken reproduces the incident)
 
     # Fixed handler: provider retries and job leases
     max_attempts: int = 3                  # provider calls per job before the media is held
