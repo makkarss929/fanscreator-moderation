@@ -1,5 +1,6 @@
 """Storage. PgStore is what runs in docker compose. MemoryStore lets the rule and handler
 tests run in milliseconds without a database; the same tests also run against Postgres (STORE=pg)."""
+import os
 import threading
 import uuid
 
@@ -106,7 +107,14 @@ class PgStore:
     def __init__(self, dsn: str):
         from psycopg.rows import dict_row
         from psycopg_pool import ConnectionPool
-        self.pool = ConnectionPool(dsn, kwargs={"row_factory": dict_row}, open=True)
+        # small per-process pools: the API, the worker and each test open one, and Postgres
+        # allows 100 connections by default
+        self.pool = ConnectionPool(dsn, kwargs={"row_factory": dict_row}, open=True,
+                                   min_size=int(os.getenv("DB_POOL_MIN", "1")),
+                                   max_size=int(os.getenv("DB_POOL_MAX", "5")))
+
+    def close(self):
+        self.pool.close()
 
     def init_schema(self):
         with self.pool.connection() as conn:

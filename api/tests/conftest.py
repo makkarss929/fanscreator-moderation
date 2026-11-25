@@ -62,8 +62,10 @@ def store():
         from app.store import PgStore
         pg = PgStore(Settings.from_env().database_url)
         pg.init_schema()
-        return pg
-    return MemoryStore()
+        yield pg
+        pg.close()   # one pool per test; left open they exhaust Postgres's connection limit
+        return
+    yield MemoryStore()
 
 
 class RecordingQueue:
