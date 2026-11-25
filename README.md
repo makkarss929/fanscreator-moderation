@@ -3,7 +3,7 @@
 Status: **work in progress**. Done: the incident reproduced (`HANDLER=broken`) and fixed (default),
 the review queue page, the cheap local first pass, labelled samples, a real provider for real image
 and video uploads, a reliable queue that is fair between workspaces, and recovery from provider
-outages and lost callbacks. Still to come: the workload run and Part 3.
+outages and lost callbacks, a circuit breaker, and the before/after workload. Still to come: Part 3.
 
 ## Run
 
@@ -133,13 +133,30 @@ Every `MAINTENANCE_SECONDS` (10 s), one worker, holding a Redis lock, runs these
 
 | Gap | What happens now | Reason |
 |---|---|---|
-| **Provider outage.** Media held as `provider_unavailable:*` stays held after the provider is back. | **One test job first:** the oldest outage hold is re-screened alone. If it gets a real answer (any decision that isn't another outage hold), the rest follow, `RESCREEN_BATCH` (20) per run. If it's held for the outage again, the next test waits `RECOVERY_BACKOFF_SECONDS` (60 s, doubled each time, up to 15 min). An item is re-screened at most `MAX_RESCREENS` (3) times, then a human decides. | A reviewer's approve or reject in the meantime always wins: only a held outage item can go back to pending, in one transaction with its new job. |
+| **Provider outage.** Media held as `provider_unavailable:*` stays held after the provider is back. | **One test job first:** the oldest outage hold is re-screened alone, and only when the circuit breaker (below) would let it reach the provider. If it gets a real answer (any decision that isn't another outage hold), the rest follow, `RESCREEN_BATCH` (50) per run, workspaces taking turns, so a 200-video backlog doesn't go ahead of another workspace's images. If it's held for the outage again, the next test waits `RECOVERY_BACKOFF_SECONDS` (15 s, doubled each time, up to 2 min), or goes at once when a live upload closes the circuit. A failed test job doesn't count against the item. Batches stop if the circuit opens again. An item is batch re-screened at most `MAX_RESCREENS` (3) times, then a human decides. | A reviewer's approve or reject in the meantime always wins: only a held outage item can go back to pending, in one transaction with its new job. |
 | **Callback never arrives.** A `202` left the media pending forever. | After `CALLBACK_TIMEOUT_SECONDS` (10 min) the media is held as `callback_timeout`. A late callback is still stored for the reviewer but doesn't overturn the hold. | Rule 5: pending forever is unchecked in practice. |
 | **Crash between scoring and saving.** The redelivered job paid again (seen in item 8's demo). | The worker records "call started" (`jobs.provider_called_at`) before the first paid call. A redelivered job that finds it set but no saved result is held as `provider_result_lost`, not sent again. With `PROVIDER_IDEMPOTENT=true` it's re-sent instead, because the key makes the repeat free. | Rule 8, without giving up rule 5: a human decides, and nothing is published unchecked. |
 | **Job never reached Redis.** The enqueue failed after the job was saved. | The API still answers `202`, because the job is saved, and logs `enqueue_failed`. Jobs still `queued` without `enqueued_at` after `ENQUEUE_GRACE_SECONDS` (30 s) are put on the queue. So are `running` jobs whose lease ran out more than twice the queue deadline ago, which happens when Redis loses its data. | The job claim makes a duplicate delivery harmless. |
 
+### Circuit breaker: the queue keeps moving during an outage (`api/app/breaker.py`)
+
+Without it, every job spent its retries on a dead provider: 3 calls plus back-off is about 4.5 s with
+a 1 s timeout, and about 17 s with the default 5 s. A burst of 200 videos then clogged the worker for
+the whole outage. The first workload run showed this, with the oldest waiting image at 62 s after
+the outage.
+
+- **Opens** after `BREAKER_THRESHOLD` (3) outage failures in a row (timeouts, connection errors, 5xx)
+  across all workers, with its state in Redis.
+- **While open**, for `BREAKER_OPEN_SECONDS` (10 s), a job that needs the provider is held at once as
+  `provider_unavailable:circuit_open` and makes no call. The queue drains in milliseconds per job,
+  and the holds are re-screened automatically once the provider is back.
+- **Then one probe:** a single job makes a single call. Success closes the circuit, and failure opens
+  it for another window.
+- **Doesn't count:** 429s, malformed answers and 409s (an earlier call with the same key still
+  running, held as `in_progress`), because the provider is up in those cases.
+
 **Provider down, then back** (`scripts/outage_recovery_demo.sh`, `evidence/06_outage_recovery.txt`):
-1. With the mock answering 500, 5 uploads were held as `provider_unavailable:server_error`.
+1. With the mock answering 500, the first upload used its 3 calls and was held as `provider_unavailable:server_error`. That opened the circuit, so the other 4 were held at once as `circuit_open`, with no calls.
 2. The first test job ran while the provider was still down. It was held again (`recovery_test_failed`), and nothing else was sent.
 3. After the back-off, the provider was up and the second test job was published (`recovery_test_passed`).
 4. The other 4 were then re-screened together.
@@ -159,7 +176,80 @@ and bill the call, and the mock does that in `slow` mode.
   (`PROVIDER_IDEMPOTENT=false`) holds the media instead of paying again.
 
 ## 3. Before and after
-TODO: media published unchecked, provider calls per upload, age of the oldest waiting job.
+
+`scripts/workload.sh` runs the same workload twice, then prints the side-by-side table below
+(`evidence/07_workload.txt`, with raw results in `07_workload_{before,after}.json` and the full worker
+logs in `07_workload_{before,after}_worker.log`):
+- **before:** `HANDLER=broken` with `QUEUE_FAIR=false`, the starter's single first-in-first-out queue
+- **after:** `HANDLER=fixed` with the workspace-fair queue
+
+Both runs use their own database (`moderation_workload`) and Redis database (1), so the dev data
+isn't touched.
+
+**The workload** (`scripts/workload.py`):
+- `ws_unverified` uploads a burst of 200 videos, each 60 frames over three shots. 1 in 10 has explicit
+  content in its last 20 seconds, like the incident's video.
+- At the same time, `ws_verified` uploads one image every 2 s for 80 s.
+- The provider is down (mock `timeout` mode) for the first 40 s, then back.
+- The client timeout is 1 s, so the outage covers many calls, and there's one worker.
+
+| | before (broken) | after (fixed) |
+|---|---|---|
+| **Media published unchecked** | **56**: 20 explicit videos, plus 39 uploads with no provider answer (3 are both) | **0** |
+| **Provider calls per upload** | 0.84 | 1.0 |
+| Billed frames per upload / spend | 5.56 / $5.34 | 1.08 / $1.04 |
+| **Oldest waiting job**, images, during the outage | 37.8 s | 5.1 s |
+| **Oldest waiting job**, videos, during the outage | 39.7 s | 6.6 s |
+| Image upload → first decision, during the outage, p95 | 37.3 s | 4.6 s (held, waiting for the provider) |
+| Images held in the outage: provider back → screened, p95 | n/a (published unchecked) | 12.9 s |
+| Image upload → screened, after the outage, p95 | 0.5 s | 0.9 s |
+| Videos published / held / blocked | 200 / 0 / 0 | 180 / 0 / 20 |
+
+How to read it:
+- **Published unchecked.** Before, every timed-out upload went live (bug 1), and every explicit video
+  went live because only its first 8 frames were scored (bug 2). After, nothing did: the 20 explicit
+  videos were blocked, and everything held during the outage was re-screened and decided.
+- **Provider calls per upload.** Before is below 1 because timed-out calls aren't counted (the
+  stand-in's `/_stats` counts scorings that returned a result) and those uploads went live without
+  one. After is exactly 1: every upload was scored once, including the re-screened outage holds. No
+  upload was scored twice, and 5× fewer frames were billed (one per shot, not the first 8).
+- **Oldest waiting job.** Before, images waited behind the whole burst, one 1 s timeout per video,
+  first in first out. After, the circuit opened about 1 s into the outage, so jobs were held at once.
+  The fair queue alternated workspaces, so no image waited behind the burst.
+- **After the outage** the "after" run shows larger oldest-waiting ages: 32 s for images and 68 s for
+  videos. Those are the re-screened outage holds, pending again and counted from their original
+  upload time, not new uploads waiting. New images were screened in under a second (p95 0.9 s).
+
+**The recovery, from the worker log:**
+1. The circuit opened 1 s into the outage, and a probe failed every 10 s while the provider was down.
+2. Within half a second of the provider coming back, a live image upload closed the circuit.
+3. The recovery test job went 2 s later and passed.
+4. All outage holds were re-screened in batches of 50, workspaces taking turns, over the next 25 s.
+
+**Following one item through the failure** (an image from the run, filtered from
+`07_workload_after_worker.log`):
+
+```
+{"event": "job_started",       "workspace": "ws_verified", "job": "1b44c73a", "attempt": 1}
+{"event": "provider_failed",   "workspace": "ws_verified", "job": "1b44c73a", "attempt": 1, "kind": "timeout"}
+{"event": "provider_failed",   "workspace": "ws_verified", "job": "1b44c73a", "attempt": 1, "kind": "in_progress"}
+{"event": "provider_failed",   "workspace": "ws_verified", "job": "1b44c73a", "attempt": 1, "kind": "in_progress"}
+{"event": "media_held",        "workspace": "ws_verified", "job": "1b44c73a", "attempt": 1, "reasons": ["provider_unavailable:in_progress"]}
+{"event": "media_rescreened",  "workspace": "ws_verified", "job": "39ffe742", "test_job": false}
+{"event": "provider_scored",   "workspace": "ws_verified", "job": "39ffe742", "attempt": 1}
+{"event": "media_decided",     "workspace": "ws_verified", "job": "39ffe742", "attempt": 1, "status": "published"}
+```
+
+Every event also carries the media id: `grep <media id> evidence/07_workload_after_worker.log` gives
+this trace. The retries after the timeout got `in_progress` because the stand-in was still working on
+the first call with that idempotency key.
+
+What it doesn't show:
+- **Scale.** The outage is 40 s, not 40 minutes, with one worker and a stand-in provider with no real
+  latency.
+- **Timeouts and billing.** In the stand-in, a call that times out on our side is never billed. A real
+  provider might finish and bill it.
+- **Concurrent duplicate delivery** (bug 4) isn't part of the workload. `test_incident.py` covers it.
 
 ## 4. Screening decision path (one image, one 60-second video)
 
@@ -341,6 +431,9 @@ The brief does not specify these. They are isolated so each is a one-place chang
 - **Idempotency key.** Every paid call sends `Idempotency-Key: <media id>`. The brief doesn't mention
   one. A provider that ignores the header is unaffected, and `PROVIDER_IDEMPOTENT=true` tells the
   service the provider honours it, so a job redelivered after a crash is re-sent rather than held.
+  - **The stand-in honours it.** A repeat of a finished call gets the stored answer and isn't billed. A
+    repeat while the first call still runs gets `409`, which the client retries like a 429 (`in_progress`).
+  - **The broken handler sends no key**, so it reproduces the incident's double scoring.
 - **Malformed answers are retried** the same way, for the same reason: the provider answered, so the
   call may have been billed, but a broken response is usually transient.
 

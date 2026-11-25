@@ -1,0 +1,93 @@
+{
+  "label": "after",
+  "timeline": {
+    "burst_submitted_s": 0.9,
+    "provider_back_s": 40.0,
+    "ended_s": 81.5
+  },
+  "videos": {
+    "uploads": 200,
+    "published": 180,
+    "held": 0,
+    "blocked": 20,
+    "pending": 0,
+    "published_unchecked": 0,
+    "prohibited_published": 0,
+    "published_without_answer": 0,
+    "provider_calls_per_upload": 1.0,
+    "billed_frames_per_upload": 1.1
+  },
+  "images_during_outage": {
+    "uploads": 20,
+    "published": 20,
+    "held": 0,
+    "blocked": 0,
+    "pending": 0,
+    "published_unchecked": 0,
+    "prohibited_published": 0,
+    "published_without_answer": 0,
+    "provider_calls_per_upload": 1.0,
+    "billed_frames_per_upload": 1.0
+  },
+  "images_after_outage": {
+    "uploads": 20,
+    "published": 20,
+    "held": 0,
+    "blocked": 0,
+    "pending": 0,
+    "published_unchecked": 0,
+    "prohibited_published": 0,
+    "published_without_answer": 0,
+    "provider_calls_per_upload": 1.0,
+    "billed_frames_per_upload": 1.0
+  },
+  "all": {
+    "uploads": 240,
+    "published": 220,
+    "held": 0,
+    "blocked": 20,
+    "pending": 0,
+    "published_unchecked": 0,
+    "prohibited_published": 0,
+    "published_without_answer": 0,
+    "provider_calls_per_upload": 1.0,
+    "billed_frames_per_upload": 1.08
+  },
+  "image_wait_during_outage": {
+    "first_decision_s": {
+      "p50": 0.3,
+      "p95": 4.6,
+      "max": 5.6
+    },
+    "screened_s": {
+      "p50": 32.4,
+      "p95": 48.3,
+      "max": 50.4
+    },
+    "screened_after_provider_back_s": {
+      "p50": 10.3,
+      "p95": 12.9,
+      "max": 22.5
+    }
+  },
+  "image_wait_after_outage": {
+    "first_decision_s": {
+      "p50": 0.3,
+      "p95": 0.5,
+      "max": 0.9
+    },
+    "screened_s": {
+      "p50": 0.3,
+      "p95": 0.9,
+      "max": 12.9
+    },
+    "screened_after_provider_back_s": null
+  },
+  "oldest_waiting_s": {
+    "videos_during_outage": 6.6,
+    "videos_after_outage": 67.6,
+    "images_during_outage": 5.1,
+    "images_after_outage": 32.1
+  },
+  "billed_total": 1.04
+}

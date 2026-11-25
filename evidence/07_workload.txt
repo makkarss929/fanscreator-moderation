@@ -1,0 +1,23 @@
+Workload: 200 videos (ws_unverified) + 40 images (ws_verified), provider down for the first 40 s
+
+                                                                  before (broken)   after (fixed)
+Media published unchecked (all uploads)                                        56               0
+  prohibited content published                                                 20               0
+  published with no provider answer                                            39               0
+Provider calls per upload (all)                                              0.84             1.0
+  per video                                                                  0.81             1.0
+  per image                                                                  0.95             1.0
+Billed frames per upload (all)                                               5.56            1.08
+Spend for the whole run ($)                                                  5.34            1.04
+Oldest waiting job, videos, during outage (s)                                39.7             6.6
+Oldest waiting job, videos, after outage (s)                                 40.3            67.6
+Oldest waiting job, images, during outage (s)                                37.8             5.1
+Oldest waiting job, images, after outage (s)                                 38.8            32.1
+Image upload -> first decision, during outage, p95 (s)                       37.3             4.6
+Image upload -> screened decision, during outage, p95 (s)                    37.3            48.3
+Images held in the outage: provider back -> screened, p95 (s)                 1.2            12.9
+Image upload -> screened decision, after outage, p95 (s)                      0.5             0.9
+Videos published / held / blocked                                     200 / 0 / 0    180 / 0 / 20
+Images (all) published / held / blocked                                40 / 0 / 0      40 / 0 / 0
+
+Run length (s): before 81.1, after 81.5
