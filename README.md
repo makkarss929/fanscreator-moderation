@@ -1,13 +1,22 @@
 # Content moderation service (FansCreator test task)
 
-Status: **work in progress**. The incident is reproduced with a deliberately broken handler and
-failing tests, and the review queue page is in place. The fix and the real provider come in later commits.
+Status: **work in progress**. Done: the incident reproduced (`HANDLER=broken`) and fixed (default),
+the review queue page, the cheap local first pass, labelled samples, and a real provider for real
+image and video uploads. Still to come: queue reliability and fairness, the workload run, and Part 3.
 
 ## Run
 
 ```bash
-cp .env.example .env
+cp .env.example .env            # optionally set OPENAI_API_KEY (free moderation endpoint)
 docker compose up --build        # review page on :3000, API on :8000, paid-API mock stand-in on :8001
+```
+
+Screen a real file (JPEG, PNG or MP4, up to 100 MB; an optional `prompt` form field for generated media):
+
+```bash
+curl -F file=@evidence/real_files/big_buck_bunny_10s.mp4 \
+     -H 'X-User-Id: member_u' -H 'X-Workspace-Id: ws_unverified' localhost:8000/media/upload
+curl -H 'X-User-Id: member_u' -H 'X-Workspace-Id: ws_unverified' localhost:8000/media/<id>
 ```
 
 Seeded on startup: `ws_verified` (admin_v, member_v) and `ws_unverified` (admin_u, member_u).
@@ -152,7 +161,91 @@ what a real provider would report. Every other signal is set the way a real fram
 local first pass never reads `_scores`. Graders run their own set against their own mock.
 
 ## 5. Provider choice, coverage, cost table, cheap vs premium
-TODO
+
+**Choice: self-hosted models first, with OpenAI's free moderation endpoint as an optional second
+opinion. Premium APIs are documented here but not wired in.** Everything sits behind the same
+`score(media_id, frames)` adapter, so swapping providers is a config change (`MODERATION_PROVIDER`).
+
+`MODERATION_PROVIDER=real` (the default) uses `CascadeProvider`:
+- **Real uploads** (`POST /media/upload`) are decoded at 1 fps (`app/vision.py`). Each frame gets the
+  same signals as a test document, so the local first pass from section 4 runs unchanged. Frames
+  it sends go to `RealProvider` (`app/provider_real.py`).
+- **Test documents** (`POST /media`, `samples/`) go to the paid-API adapter, which is the graders'
+  mock on :8001.
+- `MODERATION_PROVIDER=mock` sends everything to the paid-API adapter.
+
+Self-hosted models (CPU, ONNX Runtime, about 0.35 s per frame). They are downloaded and checked
+against their SHA-256 at image build time by `api/download_models.py`:
+
+| Model | Gives | Licence |
+|---|---|---|
+| YuNet face detector (OpenCV zoo) | `face_count` | MIT |
+| InsightFace `genderage` (buffalo_l) | `est_age` per face | **non-commercial research only**: replace before production (see below) |
+| AdamCodd `vit-base-nsfw-detector`, int8 | `nsfw`, folded into `skin_ratio` | Apache-2.0 |
+
+### Coverage: how each label is scored on a real file
+
+A label that nothing can check is left out of the result, so the media is **held** (rule 5). It is
+never read as safe.
+
+| Label | Self-hosted | + OpenAI (`omni-moderation-latest`) | Not covered |
+|---|---|---|---|
+| explicit | NSFW model probability | max with `sexual` | |
+| minor | age bands from the youngest face (<16: 0.95, <18: 0.85, <21: 0.65, <25: 0.35, else 0.05); 0.01 when there are no faces and no sexual content | none. `sexual/minors` is **text-only**: it returns 0 on images and must not be read as safe | sexual content with no visible face: held |
+| sexual_violence | ruled out when there is no sexual content | `min(sexual, violence)` when that is ≥ 0.5 | other sexual frames: held |
+| bestiality | ruled out when there is no sexual content | none | sexual frames: held |
+| self_harm | none | `self-harm` and its subcategories (image-applied) | held without a key |
+| real_person | ruled out when there are no faces | none | **any frame with a face is held**: no celebrity or real-person check is bundled |
+
+Only categories whose `category_applied_input_types` include `"image"` are used. The rest are not
+evaluated on images, and their 0 is not a score.
+
+Run through compose with a key (`evidence/04_real_files.txt`):
+
+| File | Frames | Paid calls | Outcome |
+|---|---|---|---|
+| glacier photo (JPG) | 1 | 1. Ice reads as skin (0.384), so it is uncertain | published |
+| Big Buck Bunny, 10 s (MP4) | 10 at 1 fps | 0. All frames clear | published |
+| footballer photo (JPG) | 1. One face, age 28.2 | 1 | held, `real_person:not_scored` |
+
+Known gaps:
+- the NSFW model reports about 96.5% accuracy on photos but only about 86% on generated images
+- `ocr_text` is always empty, because no OCR model is bundled
+- age estimates are about ±5 years, which is why under-25 counts as uncertain
+
+### Cost table
+
+Volume from the brief: **70k frames a month today and 700k at 10×**. In the samples the local first
+pass sends 17.7% of frames (144 of 812). That is about **12.4k sent frames a month today and 124k at 10×**.
+
+The self-hosted models and OpenAI need no per-frame spend. Prices below were checked on **25 Nov 2026**;
+verify them before relying on them.
+
+| Option | Price | Today (12.4k sent) | 10× (124k sent) | Same, sending every frame (70k / 700k) |
+|---|---|---|---|---|
+| Brief's paid API | $0.004 per frame | $50 | $496 | $280 / $2,800 |
+| Self-hosted (this repo) | CPU only: about 7 CPU-hours a month today and 70 at 10× | ≈ $0 on the existing worker | one small VM, ≈ $30–60 | |
+| OpenAI moderation ([pricing](https://platform.openai.com/docs/guides/moderation)) | free, rate-limited | $0 | $0 | |
+| AWS Rekognition DetectModerationLabels ([pricing](https://aws.amazon.com/rekognition/pricing/)) | $0.001 per image (first 1M) | $12 | $124 | $70 / $700 |
+| … + RecognizeCelebrities, for real_person | +$0.001 per image | +$12 | +$124 | |
+| Google Vision SafeSearch ([pricing](https://cloud.google.com/vision/pricing)) | $1.50 per 1,000 (first 1,000 free) | $17 | $185 | |
+| Sightengine ([pricing](https://sightengine.com/pricing)) | plans from $29 a month for 10k operations | ≈ $29–99, depending on plan | custom | |
+| Hive ([pricing](https://thehive.ai/pricing)) | custom; about $3 per 1,000 from public quotes | ≈ $37 | ≈ $372 | |
+
+The first pass saves more than any provider switch. At 10×, sending every frame to the brief's API
+costs $2,800 a month; sending only what the first pass sends costs $496.
+
+### Cheap vs premium, and when to switch
+
+- **Now: self-hosted plus OpenAI.** No per-frame cost, and the data stays on our machines except the
+  frames sent to OpenAI. The cost is more held media. Every face is held for real_person, and so is
+  every frame OpenAI cannot see (self_harm without a key, bestiality on sexual frames).
+- **Switch to a premium API (Rekognition with celebrity recognition, or Hive) when the cost of human
+  review of those holds is higher than the API bill.** At $0.002 per sent frame, 124k frames a month
+  is about $250. If reviewers spend more than that clearing face-only holds, switch. The switch also
+  makes sense if real_person accuracy matters, because self-hosted has no answer for it today.
+- **Before any commercial use:** replace InsightFace `genderage`, which is non-commercial only. The
+  options are a commercially licensed age model or a premium API's age range (Rekognition DetectFaces).
 
 ## 6. Part 3 answers
 TODO

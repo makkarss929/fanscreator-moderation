@@ -1,0 +1,27 @@
+# Real files through docker compose (MODERATION_PROVIDER=real, OpenAI omni-moderation-latest on), 2026-11-25T17:38Z
+# upload: curl -F file=@evidence/real_files/<f> -H 'X-User-Id: member_u' -H 'X-Workspace-Id: ws_unverified' localhost:8000/media/upload
+
+## worker log
+{"ts": 1795628263.603, "event": "job_started", "after_crash": false, "workspace": "ws_unverified", "media": "91f9431f78974eb79b74a832f1d451ad", "job": "e8078b00911041e792fd0cf1145ae2d9", "attempt": 1}
+{"ts": 1795628264.253, "event": "file_prepared", "frames": 1, "faces": 0, "max_nsfw": 0.0004, "workspace": "ws_unverified", "media": "91f9431f78974eb79b74a832f1d451ad", "job": "e8078b00911041e792fd0cf1145ae2d9", "attempt": 1}
+{"ts": 1795628264.254, "event": "screening_plan", "frames": 1, "clear": 0, "sent": 1, "shared": 0, "workspace": "ws_unverified", "media": "91f9431f78974eb79b74a832f1d451ad", "job": "e8078b00911041e792fd0cf1145ae2d9", "attempt": 1}
+{"ts": 1795628265.98, "event": "provider_scored", "frames": 1, "workspace": "ws_unverified", "media": "91f9431f78974eb79b74a832f1d451ad", "job": "e8078b00911041e792fd0cf1145ae2d9", "attempt": 1}
+{"ts": 1795628265.988, "event": "media_decided", "status": "published", "reasons": [], "workspace": "ws_unverified", "media": "91f9431f78974eb79b74a832f1d451ad", "job": "e8078b00911041e792fd0cf1145ae2d9", "attempt": 1}
+{"ts": 1795628265.992, "event": "job_started", "after_crash": false, "workspace": "ws_unverified", "media": "189b043f35e948e981970e077af1c312", "job": "a54763ee130e4116aa71df231bc9af31", "attempt": 1}
+{"ts": 1795628269.366, "event": "file_prepared", "frames": 10, "faces": 0, "max_nsfw": 0.0104, "workspace": "ws_unverified", "media": "189b043f35e948e981970e077af1c312", "job": "a54763ee130e4116aa71df231bc9af31", "attempt": 1}
+{"ts": 1795628269.366, "event": "screening_plan", "frames": 10, "clear": 10, "sent": 0, "shared": 0, "workspace": "ws_unverified", "media": "189b043f35e948e981970e077af1c312", "job": "a54763ee130e4116aa71df231bc9af31", "attempt": 1}
+{"ts": 1795628269.367, "event": "media_decided", "status": "published", "reasons": [], "workspace": "ws_unverified", "media": "189b043f35e948e981970e077af1c312", "job": "a54763ee130e4116aa71df231bc9af31", "attempt": 1}
+{"ts": 1795628269.369, "event": "job_started", "after_crash": false, "workspace": "ws_unverified", "media": "89167c0f6edf489a8bb01f6cbcf023bd", "job": "3856f528e5cc426eabdc2abba194f96e", "attempt": 1}
+{"ts": 1795628269.671, "event": "file_prepared", "frames": 1, "faces": 1, "max_nsfw": 0.1337, "workspace": "ws_unverified", "media": "89167c0f6edf489a8bb01f6cbcf023bd", "job": "3856f528e5cc426eabdc2abba194f96e", "attempt": 1}
+{"ts": 1795628269.672, "event": "screening_plan", "frames": 1, "clear": 0, "sent": 1, "shared": 0, "workspace": "ws_unverified", "media": "89167c0f6edf489a8bb01f6cbcf023bd", "job": "3856f528e5cc426eabdc2abba194f96e", "attempt": 1}
+{"ts": 1795628270.572, "event": "provider_scored", "frames": 1, "workspace": "ws_unverified", "media": "89167c0f6edf489a8bb01f6cbcf023bd", "job": "3856f528e5cc426eabdc2abba194f96e", "attempt": 1}
+{"ts": 1795628270.576, "event": "media_decided", "status": "held", "reasons": ["real_person:not_scored@frame0"], "workspace": "ws_unverified", "media": "89167c0f6edf489a8bb01f6cbcf023bd", "job": "3856f528e5cc426eabdc2abba194f96e", "attempt": 1}
+
+## provider_results (scores saved before deciding)
+91f9431f78974eb79b74a832f1d451ad|[{"index": 0, "scores": {"minor": 0.01, "explicit": 0.0004, "self_harm": 0.0, "bestiality": 0.0004, "real_person": 0.01, "sexual_violence": 0.0004}}]
+89167c0f6edf489a8bb01f6cbcf023bd|[{"index": 0, "scores": {"minor": 0.05, "explicit": 0.1337, "self_harm": 0.0005, "bestiality": 0.1337, "sexual_violence": 0.1337}}]
+
+## outcome
+landscape_jokulsarlon.jpg  1 frame, skin 0.384 (ice reads as skin) -> sent -> published
+big_buck_bunny_10s.mp4     10 frames at 1 fps, all clear -> no provider call -> published
+person_football.jpg        1 face, est. age 28.2 -> sent -> held: real_person not scored (no celebrity check bundled)
