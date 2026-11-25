@@ -13,6 +13,20 @@ def load_handler(name: str):
     raise NotImplementedError("HANDLER=fixed is added in the next commit")
 
 
+def fail_closed(job_id: str, store, exc: Exception) -> None:
+    """A job crashed without a decision. Rule 5: the media is held, never left pending or published.
+
+    Only pending media is touched, so a decision the handler already saved is never overwritten.
+    """
+    store.finish_job(job_id, "failed")
+    job = store.get_job(job_id)
+    media = store.get_media(job["media_id"]) if job else None
+    if media and media["status"] == "pending":
+        store.set_media_status(media["id"], "held", ["screening_error"])
+    event("job_failed", job=job_id, media=job and job["media_id"],
+          held=bool(media and media["status"] == "pending"), error=str(exc))
+
+
 def main() -> None:
     settings = Settings.from_env()
     store = PgStore(settings.database_url)
@@ -26,8 +40,10 @@ def main() -> None:
         try:
             run_job(job_id, store, provider)
         except Exception as exc:
-            store.finish_job(job_id, "failed")
-            event("job_failed", job=job_id, error=str(exc))
+            try:
+                fail_closed(job_id, store, exc)
+            except Exception as inner:   # e.g. the database is down too; keep the worker alive
+                event("fail_closed_failed", job=job_id, error=str(inner))
 
 
 if __name__ == "__main__":

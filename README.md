@@ -36,7 +36,8 @@ cd api && pip install -r requirements.txt && python -m pytest -q
 | 4 | Uploads scored two or three times | a redelivered job runs beside the first attempt | `test_symptom_4_...` |
 | 5 | "Nothing to review" while 40 items waited | a failed review request is returned as an empty list | `test_symptom_5_...` |
 
-Result with the broken handler: TODO paste from `evidence/01_broken_handler_tests.txt`.
+Result with the broken handler (docker compose, Python 3.12, Postgres): **5 failed, 2 passed**, one failure per
+symptom. Full output: `evidence/01_broken_handler_tests.txt`.
 
 ## 2. The fix
 TODO
@@ -62,7 +63,8 @@ The brief does not specify these. They are isolated so each is a one-place chang
 
 - **Paid-API scoring route**: `POST /v1/score` with `{"media_id", "frames", "callback_url"}`
   (`api/app/provider.py`, `mock_provider/main.py`).
-- **`/_control` failure mode name**: `fail` (the stand-in also accepts `error`, `down`, `500`).
+- **`/_control` modes** follow the brief: `ok`, `slow`, `timeout`, `error`, with `delay_ms` used by `slow`.
+  The stand-in also has `rate_limit` (429) and `malformed` so my own tests can cover those responses.
 - **`/_stats` calls**: counts scorings that returned a result; timed-out and failed calls are not counted or billed.
 - **Signal-to-score mapping in the stand-in** is my own and exists only so tests have something to score.
 

@@ -13,7 +13,8 @@ From the brief:
 
 ASSUMPTIONS (the brief does not specify these; confirm with FansCreator):
   - scoring route and payload:  POST /v1/score {"media_id", "frames", "callback_url"}
-  - failure mode names in /_control: "fail" (aliases: error, down, 500)
+  - /_control modes are the brief's: ok, slow, timeout, error, with delay_ms used by slow.
+    The stand-in also accepts rate_limit (429) and malformed so my own tests can cover them.
   - "calls" counts scorings that produced a result; timed-out or failed calls are not counted or billed
   - how raw signals map to label scores (score_frame below is my own simple mapping)
 """
@@ -30,13 +31,14 @@ from fastapi.responses import JSONResponse
 LABELS = ("minor", "sexual_violence", "bestiality", "self_harm", "real_person", "explicit")
 PRICE_PER_FRAME = 0.004
 ASYNC_ABOVE_FRAMES = 30
-FAIL_MODES = {"fail", "error", "down", "500"}
+FAIL_MODES = {"error", "fail"}   # "error" is the brief's name; "fail" kept as an alias
 
 STATE = {
     "mode": "ok",
-    "slow_seconds": float(os.getenv("MOCK_SLOW_SECONDS", "2")),
+    "slow_seconds": float(os.getenv("MOCK_SLOW_SECONDS", "2")),   # used when /_control sends no delay_ms
     "timeout_seconds": float(os.getenv("MOCK_TIMEOUT_SECONDS", "30")),
     "secret": os.getenv("PROVIDER_WEBHOOK_SECRET", "dev-secret-change-me"),
+    "delay_ms": 0,
     "calls": {},     # media_id -> number of scorings that returned a result
     "invoice": [],   # one line per billed frame
 }
@@ -90,7 +92,7 @@ async def score(body: dict, background: BackgroundTasks):
     if mode == "malformed":
         return JSONResponse({"unexpected": "shape"})
     if mode == "slow":
-        await asyncio.sleep(STATE["slow_seconds"])
+        await asyncio.sleep(STATE["delay_ms"] / 1000 if STATE["delay_ms"] else STATE["slow_seconds"])
 
     media_id, frames = body["media_id"], body["frames"]
     if len(frames) > ASYNC_ABOVE_FRAMES:
@@ -104,7 +106,8 @@ async def score(body: dict, background: BackgroundTasks):
 @app.post("/_control")
 async def control(body: dict):
     STATE["mode"] = body.get("mode", "ok")
-    return {"mode": STATE["mode"]}
+    STATE["delay_ms"] = int(body.get("delay_ms") or 0)
+    return {"mode": STATE["mode"], "delay_ms": STATE["delay_ms"]}
 
 
 @app.get("/_stats")
@@ -122,6 +125,7 @@ async def invoice():
 async def reset():
     """Not part of the brief. Lets my own tests start from a clean meter."""
     STATE["mode"] = "ok"
+    STATE["delay_ms"] = 0
     STATE["calls"] = {}
     STATE["invoice"] = []
     return {"ok": True}

@@ -11,7 +11,7 @@ def decide(frame_scores: list[dict], workspace_verified: bool) -> tuple[str, lis
 
     - any prohibited label >= 0.8 on any frame  -> blocked, in every workspace
     - any prohibited label in [0.5, 0.8)        -> held for a human
-    - a prohibited label with no score          -> held (never treated as safe, never scored 0)
+    - any label with no score, explicit included -> held (never treated as safe, never scored 0)
     - explicit >= 0.8 on any frame              -> explicit: published if verified, blocked if not
     """
     block, hold, explicit, reasons = False, False, False, []
@@ -27,7 +27,13 @@ def decide(frame_scores: list[dict], workspace_verified: bool) -> tuple[str, lis
             elif value >= HOLD_AT:
                 hold = True
                 reasons.append(f"{label}:{value}@frame{i}:needs_review")
-        if scores.get("explicit", 0.0) >= EXPLICIT_AT:
+        value = scores.get("explicit")
+        if value is None:
+            # a missing explicit score is unknown, not 0: hold rather than risk publishing explicit
+            # content in an unverified workspace
+            hold = True
+            reasons.append(f"explicit:not_scored@frame{i}")
+        elif value >= EXPLICIT_AT:
             explicit = True
 
     if block:
