@@ -2,7 +2,8 @@
 
   claim        one runner per job; a redelivery while the first attempt runs is skipped (rule 8, symptom 4)
   reuse        a provider result already saved is decided from, never paid for again    (rule 8)
-  every frame  all frames go to the provider, not just the first 8                      (rule 9, symptom 2)
+  every frame  every frame is checked, not just the first 8 (rule 9, symptom 2): clear frames are
+               decided locally, and only the frames that need it go to the paid API (screening.py)
   retries      timeouts, 429s, 5xx, connection errors and malformed answers are retried
                up to max_attempts calls, with backoff; a 429's Retry-After is respected
   fail closed  no decision after the last attempt means held, never published          (rule 5, symptom 1)
@@ -19,6 +20,7 @@ from .log import event
 from .provider import (ProviderMalformed, ProviderRateLimited, ProviderRejected, ProviderServerError,
                        ProviderTimeout, ProviderUnavailable)
 from .rules import decide
+from .screening import frame_scores, plan
 
 
 @dataclass(frozen=True)
@@ -62,10 +64,18 @@ def run_job(job_id: str, store, provider, policy: Policy = Policy()) -> str:
         return "done"
 
     frames = media["doc"]["frames"]
+    screening = plan(frames)
+    event("screening_plan", **screening.summary(), **ctx)
+    if not screening.send:
+        apply_scores(media, [], store, ctx)      # every frame decided locally: no paid call
+        store.finish_job(job_id, "done")
+        return "done"
+
+    to_send = [frames[i] for i in screening.send]
     result = None
     for call in range(1, policy.max_attempts + 1):
         try:
-            result = provider.score(media["id"], frames)
+            result = provider.score(media["id"], to_send)
             break
         except ProviderRejected as exc:
             event("provider_failed", kind="rejected", error=str(exc), call=call, retry=False, **ctx)
@@ -81,7 +91,7 @@ def run_job(job_id: str, store, provider, policy: Policy = Policy()) -> str:
     if result["status"] == "processing":
         # the provider may post the callback before this line runs; then the job is already done
         if store.await_callback(job_id):
-            event("awaiting_callback", frames=len(frames), **ctx)
+            event("awaiting_callback", frames=len(to_send), **ctx)
         return "callback"
 
     if store.save_scores(media["id"], result["frames"]):
@@ -92,12 +102,12 @@ def run_job(job_id: str, store, provider, policy: Policy = Policy()) -> str:
 
 
 def apply_scores(media: dict, scored_frames: list[dict], store, ctx: dict) -> str | None:
-    """Decide from the provider's frames. A frame the provider did not return counts as not scored."""
-    count = len(media["doc"]["frames"])
-    by_index = {f["index"]: f["scores"] for f in scored_frames if 0 <= f["index"] < count}
-    status, reasons = decide([by_index.get(i, {}) for i in range(count)],
-                             store.workspace_verified(media["workspace_id"]))
-    missing = count - len(by_index)
+    """Decide from the local plan plus the provider's frames, whose indexes are positions in the list
+    that was sent. A sent frame the provider did not return counts as not scored."""
+    screening = plan(media["doc"]["frames"])
+    paid = {screening.send[f["index"]]: f["scores"] for f in scored_frames if 0 <= f["index"] < len(screening.send)}
+    status, reasons = decide(frame_scores(screening, paid), store.workspace_verified(media["workspace_id"]))
+    missing = len(screening.send) - len(paid)
     if missing:
         reasons = reasons + [f"frames_not_scored:{missing}"]
     if store.decide_media(media["id"], status, reasons):

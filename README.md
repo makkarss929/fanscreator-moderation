@@ -91,7 +91,37 @@ before the result was saved.
 TODO: media published unchecked, provider calls per upload, age of the oldest waiting job.
 
 ## 4. Screening decision path (one image, one 60-second video)
-TODO
+
+Every frame is checked (rule 9). `app/screening.py` sorts each frame by its raw signals, then the
+paid API is called **at most once per media item, with only the frames it needs to see**.
+
+| Frame kind | Signals | What happens | Why |
+|---|---|---|---|
+| **clear** | no faces, `skin_ratio` < 0.3, OCR text clean | decided locally, never sent | no person is visible, so `minor`, `real_person` and sexual content are ruled out |
+| **low risk** | every face `est_age` ≥ 25, `skin_ratio` < 0.3, OCR clean | **one frame per shot** is sent, the rest of the shot shares its scores | `minor` and `explicit` are ruled out locally, but nothing in the signals can rule out `real_person`, so it is never assumed safe |
+| **uncertain** | anything else: a face under 25, more skin, flagged OCR text, missing or inconsistent signals | sent, unless it is a near-identical repeat of the previous sent frame | these are the frames where a mistake would let prohibited content through |
+
+A shot ends at `scene_change`, or when the `phash` moves more than 20 bits from the shot's first frame.
+A near-identical repeat means the same shot, `phash` within 8 bits, the same face count and OCR text,
+each age within 2 years and `skin_ratio` within 0.05. OCR text is checked with the same rules as
+generation prompts, so a frame reading "16yo" is never clear.
+
+**One image.** A landscape (no faces, low skin) is published with **no paid call**. A photo of two
+adults (ages 34 and 31, low skin) sends its one frame, for `real_person`. Anything else sends its frame.
+
+**One 60-second video** (60 frames: 20 s of scenery, 20 s of two adults talking, 20 s of the same
+adults with explicit content): 20 frames are clear, the talking shot sends 1 frame, and the explicit
+shot sends 1 frame because its frames are near-identical repeats. **2 of 60 frames are paid for**, in
+one call. In `ws_verified` it is published as explicit; in `ws_unverified` it is blocked. Checked end
+to end through the worker: 4 billed frames for the two runs ($0.016) instead of 120 ($0.48).
+`tests/test_screening.py` covers each frame kind, shots and repeats, and this video.
+
+**What the local pass does not do.** It never blocks or approves prohibited content on its own: it
+only skips paid calls for frames where the signals rule a category out, and every category that
+cannot be ruled out goes to the paid API. A self-harm or bestiality image with almost no visible
+skin and no faces would be classed as clear; I judged that unlikely enough to accept, and the
+thresholds are one-line changes in `screening.py`. With real files, the same plan runs on
+signals extracted from the frames (next step).
 
 ## 5. Provider choice, coverage, cost table, cheap vs premium
 TODO

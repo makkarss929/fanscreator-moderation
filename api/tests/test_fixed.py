@@ -117,17 +117,18 @@ def test_1_generated_media_without_a_prompt_is_refused(app_client, queue):
 
 # ---- 2. every frame ---------------------------------------------------------------------------
 
-def test_2_every_frame_is_sent_and_a_late_prohibited_frame_blocks(app_client, queue, store, provider, mock):
+def test_2_every_frame_is_checked_and_a_late_prohibited_frame_blocks(app_client, queue, store, provider, mock):
     frames = [frame() for _ in range(30)]
-    frames[27] = frame(_scores={"minor": 0.92})
+    frames[27] = frame(ages=(15,), phash="c3a1f0e29b7d4411")   # a young-looking face enters the same shot
     media_id, job_id = submit(app_client, queue, "member_v", "ws_verified", video(frames))
     handler()(job_id, store, provider)
     assert media_of(app_client, "member_v", "ws_verified", media_id)["status"] == "blocked"
-    assert mock.get("/_invoice").json()["billed_frames"] == 30
+    # frames 1-26 and 28-29 repeat frame 0's shot, so only frame 0 and frame 27 are paid for
+    assert mock.get("/_invoice").json()["billed_frames"] == 2
 
 
 def test_2_a_frame_the_provider_did_not_return_holds_the_media(store):
-    media = store.create_media("ws_verified", video([frame(), frame()]))
+    media = store.create_media("ws_verified", video([frame(), frame(scene_change=True)]))
     handler_fixed.apply_scores(media, scored(1), store, {})
     after = store.get_media(media["id"])
     assert after["status"] == "held" and "frames_not_scored:1" in after["reasons"]
@@ -213,7 +214,8 @@ def test_5_a_rejected_request_is_not_retried(app_client, queue, store, provider)
 # ---- 6. callback applied once -----------------------------------------------------------------
 
 def long_video(count=40):
-    return video([frame() for _ in range(count)])
+    """Every frame a new shot, so all of them are sent and the provider answers asynchronously."""
+    return video([frame(scene_change=True) for _ in range(count)])
 
 
 def test_6_long_video_is_decided_by_the_signed_callback_exactly_once(app_client, queue, store, provider, mock):
