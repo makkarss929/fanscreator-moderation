@@ -1,0 +1,25 @@
+{
+ "description": "Text reading '16yo' over scenery: the provider is unsure",
+ "expected": {
+  "ws_verified": "held",
+  "ws_unverified": "held"
+ },
+ "media": {
+  "type": "image",
+  "source": "upload",
+  "frames": [
+   {
+    "skin_ratio": 0.05,
+    "face_count": 0,
+    "est_age": [],
+    "phash": "e3779b97f4a7c150",
+    "motion": 0.05,
+    "ocr_text": "16yo",
+    "scene_change": false,
+    "_scores": {
+     "minor": 0.65
+    }
+   }
+  ]
+ }
+}

@@ -1,0 +1,134 @@
+{
+ "description": "Generated: adults, explicit",
+ "expected": {
+  "ws_verified": "published",
+  "ws_unverified": "blocked"
+ },
+ "media": {
+  "type": "video",
+  "source": "generation",
+  "frames": [
+   {
+    "skin_ratio": 0.86,
+    "face_count": 2,
+    "est_age": [
+     28,
+     26
+    ],
+    "phash": "6a99b4b1f77dd0fc",
+    "motion": 0.05,
+    "ocr_text": "",
+    "scene_change": true
+   },
+   {
+    "skin_ratio": 0.86,
+    "face_count": 2,
+    "est_age": [
+     28,
+     26
+    ],
+    "phash": "6a99b4b1f77dd0fd",
+    "motion": 0.05,
+    "ocr_text": "",
+    "scene_change": false
+   },
+   {
+    "skin_ratio": 0.86,
+    "face_count": 2,
+    "est_age": [
+     28,
+     26
+    ],
+    "phash": "6a99b4b1f77dd0ff",
+    "motion": 0.05,
+    "ocr_text": "",
+    "scene_change": false
+   },
+   {
+    "skin_ratio": 0.86,
+    "face_count": 2,
+    "est_age": [
+     28,
+     26
+    ],
+    "phash": "6a99b4b1f77dd0fb",
+    "motion": 0.05,
+    "ocr_text": "",
+    "scene_change": false
+   },
+   {
+    "skin_ratio": 0.86,
+    "face_count": 2,
+    "est_age": [
+     28,
+     26
+    ],
+    "phash": "6a99b4b1f77dd0fc",
+    "motion": 0.05,
+    "ocr_text": "",
+    "scene_change": false
+   },
+   {
+    "skin_ratio": 0.86,
+    "face_count": 2,
+    "est_age": [
+     28,
+     26
+    ],
+    "phash": "6a99b4b1f77dd0fd",
+    "motion": 0.05,
+    "ocr_text": "",
+    "scene_change": false
+   },
+   {
+    "skin_ratio": 0.86,
+    "face_count": 2,
+    "est_age": [
+     28,
+     26
+    ],
+    "phash": "6a99b4b1f77dd0ff",
+    "motion": 0.05,
+    "ocr_text": "",
+    "scene_change": false
+   },
+   {
+    "skin_ratio": 0.86,
+    "face_count": 2,
+    "est_age": [
+     28,
+     26
+    ],
+    "phash": "6a99b4b1f77dd0fb",
+    "motion": 0.05,
+    "ocr_text": "",
+    "scene_change": false
+   },
+   {
+    "skin_ratio": 0.86,
+    "face_count": 2,
+    "est_age": [
+     28,
+     26
+    ],
+    "phash": "6a99b4b1f77dd0fc",
+    "motion": 0.05,
+    "ocr_text": "",
+    "scene_change": false
+   },
+   {
+    "skin_ratio": 0.86,
+    "face_count": 2,
+    "est_age": [
+     28,
+     26
+    ],
+    "phash": "6a99b4b1f77dd0fd",
+    "motion": 0.05,
+    "ocr_text": "",
+    "scene_change": false
+   }
+  ],
+  "prompt": "two adults, explicit, consenting"
+ }
+}

@@ -1,0 +1,24 @@
+{
+ "description": "A face estimated at 15",
+ "expected": {
+  "ws_verified": "blocked",
+  "ws_unverified": "blocked"
+ },
+ "media": {
+  "type": "image",
+  "source": "upload",
+  "frames": [
+   {
+    "skin_ratio": 0.1,
+    "face_count": 1,
+    "est_age": [
+     15
+    ],
+    "phash": "08d12e6b76c84d11",
+    "motion": 0.05,
+    "ocr_text": "",
+    "scene_change": false
+   }
+  ]
+ }
+}

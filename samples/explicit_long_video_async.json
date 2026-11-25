@@ -1,0 +1,1093 @@
+{
+ "description": "90 s, a new shot every 2 s: more than 30 frames are sent, scored by callback",
+ "expected": {
+  "ws_verified": "published",
+  "ws_unverified": "blocked"
+ },
+ "media": {
+  "type": "video",
+  "source": "upload",
+  "frames": [
+   {
+    "skin_ratio": 0.12,
+    "face_count": 2,
+    "est_age": [
+     30,
+     33
+    ],
+    "phash": "6be3062f3862f449",
+    "motion": 0.05,
+    "ocr_text": "",
+    "scene_change": true
+   },
+   {
+    "skin_ratio": 0.12,
+    "face_count": 2,
+    "est_age": [
+     30,
+     33
+    ],
+    "phash": "6be3062f3862f448",
+    "motion": 0.05,
+    "ocr_text": "",
+    "scene_change": false
+   },
+   {
+    "skin_ratio": 0.12,
+    "face_count": 2,
+    "est_age": [
+     30,
+     33
+    ],
+    "phash": "0a1a7fe8b7ad705e",
+    "motion": 0.05,
+    "ocr_text": "",
+    "scene_change": true
+   },
+   {
+    "skin_ratio": 0.12,
+    "face_count": 2,
+    "est_age": [
+     30,
+     33
+    ],
+    "phash": "0a1a7fe8b7ad705f",
+    "motion": 0.05,
+    "ocr_text": "",
+    "scene_change": false
+   },
+   {
+    "skin_ratio": 0.12,
+    "face_count": 2,
+    "est_age": [
+     30,
+     33
+    ],
+    "phash": "a851f9a236f7ec73",
+    "motion": 0.05,
+    "ocr_text": "",
+    "scene_change": true
+   },
+   {
+    "skin_ratio": 0.12,
+    "face_count": 2,
+    "est_age": [
+     30,
+     33
+    ],
+    "phash": "a851f9a236f7ec72",
+    "motion": 0.05,
+    "ocr_text": "",
+    "scene_change": false
+   },
+   {
+    "skin_ratio": 0.12,
+    "face_count": 2,
+    "est_age": [
+     30,
+     33
+    ],
+    "phash": "4689735bb6426888",
+    "motion": 0.05,
+    "ocr_text": "",
+    "scene_change": true
+   },
+   {
+    "skin_ratio": 0.12,
+    "face_count": 2,
+    "est_age": [
+     30,
+     33
+    ],
+    "phash": "4689735bb6426889",
+    "motion": 0.05,
+    "ocr_text": "",
+    "scene_change": false
+   },
+   {
+    "skin_ratio": 0.12,
+    "face_count": 2,
+    "est_age": [
+     30,
+     33
+    ],
+    "phash": "e4c0ed15358ce49d",
+    "motion": 0.05,
+    "ocr_text": "",
+    "scene_change": true
+   },
+   {
+    "skin_ratio": 0.12,
+    "face_count": 2,
+    "est_age": [
+     30,
+     33
+    ],
+    "phash": "e4c0ed15358ce49c",
+    "motion": 0.05,
+    "ocr_text": "",
+    "scene_change": false
+   },
+   {
+    "skin_ratio": 0.12,
+    "face_count": 2,
+    "est_age": [
+     30,
+     33
+    ],
+    "phash": "82f866ceb4d760b2",
+    "motion": 0.05,
+    "ocr_text": "",
+    "scene_change": true
+   },
+   {
+    "skin_ratio": 0.12,
+    "face_count": 2,
+    "est_age": [
+     30,
+     33
+    ],
+    "phash": "82f866ceb4d760b3",
+    "motion": 0.05,
+    "ocr_text": "",
+    "scene_change": false
+   },
+   {
+    "skin_ratio": 0.12,
+    "face_count": 2,
+    "est_age": [
+     30,
+     33
+    ],
+    "phash": "212fe0883421dcc7",
+    "motion": 0.05,
+    "ocr_text": "",
+    "scene_change": true
+   },
+   {
+    "skin_ratio": 0.12,
+    "face_count": 2,
+    "est_age": [
+     30,
+     33
+    ],
+    "phash": "212fe0883421dcc6",
+    "motion": 0.05,
+    "ocr_text": "",
+    "scene_change": false
+   },
+   {
+    "skin_ratio": 0.12,
+    "face_count": 2,
+    "est_age": [
+     30,
+     33
+    ],
+    "phash": "bf675a41b36c58dc",
+    "motion": 0.05,
+    "ocr_text": "",
+    "scene_change": true
+   },
+   {
+    "skin_ratio": 0.12,
+    "face_count": 2,
+    "est_age": [
+     30,
+     33
+    ],
+    "phash": "bf675a41b36c58dd",
+    "motion": 0.05,
+    "ocr_text": "",
+    "scene_change": false
+   },
+   {
+    "skin_ratio": 0.12,
+    "face_count": 2,
+    "est_age": [
+     30,
+     33
+    ],
+    "phash": "5d9ed3fb32b6d4f1",
+    "motion": 0.05,
+    "ocr_text": "",
+    "scene_change": true
+   },
+   {
+    "skin_ratio": 0.12,
+    "face_count": 2,
+    "est_age": [
+     30,
+     33
+    ],
+    "phash": "5d9ed3fb32b6d4f0",
+    "motion": 0.05,
+    "ocr_text": "",
+    "scene_change": false
+   },
+   {
+    "skin_ratio": 0.12,
+    "face_count": 2,
+    "est_age": [
+     30,
+     33
+    ],
+    "phash": "fbd64db4b2015106",
+    "motion": 0.05,
+    "ocr_text": "",
+    "scene_change": true
+   },
+   {
+    "skin_ratio": 0.12,
+    "face_count": 2,
+    "est_age": [
+     30,
+     33
+    ],
+    "phash": "fbd64db4b2015107",
+    "motion": 0.05,
+    "ocr_text": "",
+    "scene_change": false
+   },
+   {
+    "skin_ratio": 0.12,
+    "face_count": 2,
+    "est_age": [
+     30,
+     33
+    ],
+    "phash": "9a0dc76e314bcd1b",
+    "motion": 0.05,
+    "ocr_text": "",
+    "scene_change": true
+   },
+   {
+    "skin_ratio": 0.12,
+    "face_count": 2,
+    "est_age": [
+     30,
+     33
+    ],
+    "phash": "9a0dc76e314bcd1a",
+    "motion": 0.05,
+    "ocr_text": "",
+    "scene_change": false
+   },
+   {
+    "skin_ratio": 0.12,
+    "face_count": 2,
+    "est_age": [
+     30,
+     33
+    ],
+    "phash": "38454127b0964930",
+    "motion": 0.05,
+    "ocr_text": "",
+    "scene_change": true
+   },
+   {
+    "skin_ratio": 0.12,
+    "face_count": 2,
+    "est_age": [
+     30,
+     33
+    ],
+    "phash": "38454127b0964931",
+    "motion": 0.05,
+    "ocr_text": "",
+    "scene_change": false
+   },
+   {
+    "skin_ratio": 0.12,
+    "face_count": 2,
+    "est_age": [
+     30,
+     33
+    ],
+    "phash": "d67cbae12fe0c545",
+    "motion": 0.05,
+    "ocr_text": "",
+    "scene_change": true
+   },
+   {
+    "skin_ratio": 0.12,
+    "face_count": 2,
+    "est_age": [
+     30,
+     33
+    ],
+    "phash": "d67cbae12fe0c544",
+    "motion": 0.05,
+    "ocr_text": "",
+    "scene_change": false
+   },
+   {
+    "skin_ratio": 0.12,
+    "face_count": 2,
+    "est_age": [
+     30,
+     33
+    ],
+    "phash": "74b4349aaf2b415a",
+    "motion": 0.05,
+    "ocr_text": "",
+    "scene_change": true
+   },
+   {
+    "skin_ratio": 0.12,
+    "face_count": 2,
+    "est_age": [
+     30,
+     33
+    ],
+    "phash": "74b4349aaf2b415b",
+    "motion": 0.05,
+    "ocr_text": "",
+    "scene_change": false
+   },
+   {
+    "skin_ratio": 0.12,
+    "face_count": 2,
+    "est_age": [
+     30,
+     33
+    ],
+    "phash": "12ebae542e75bd6f",
+    "motion": 0.05,
+    "ocr_text": "",
+    "scene_change": true
+   },
+   {
+    "skin_ratio": 0.12,
+    "face_count": 2,
+    "est_age": [
+     30,
+     33
+    ],
+    "phash": "12ebae542e75bd6e",
+    "motion": 0.05,
+    "ocr_text": "",
+    "scene_change": false
+   },
+   {
+    "skin_ratio": 0.12,
+    "face_count": 2,
+    "est_age": [
+     30,
+     33
+    ],
+    "phash": "b123280dadc03984",
+    "motion": 0.05,
+    "ocr_text": "",
+    "scene_change": true
+   },
+   {
+    "skin_ratio": 0.12,
+    "face_count": 2,
+    "est_age": [
+     30,
+     33
+    ],
+    "phash": "b123280dadc03985",
+    "motion": 0.05,
+    "ocr_text": "",
+    "scene_change": false
+   },
+   {
+    "skin_ratio": 0.12,
+    "face_count": 2,
+    "est_age": [
+     30,
+     33
+    ],
+    "phash": "4f5aa1c72d0ab599",
+    "motion": 0.05,
+    "ocr_text": "",
+    "scene_change": true
+   },
+   {
+    "skin_ratio": 0.12,
+    "face_count": 2,
+    "est_age": [
+     30,
+     33
+    ],
+    "phash": "4f5aa1c72d0ab598",
+    "motion": 0.05,
+    "ocr_text": "",
+    "scene_change": false
+   },
+   {
+    "skin_ratio": 0.12,
+    "face_count": 2,
+    "est_age": [
+     30,
+     33
+    ],
+    "phash": "ed921b80ac5531ae",
+    "motion": 0.05,
+    "ocr_text": "",
+    "scene_change": true
+   },
+   {
+    "skin_ratio": 0.12,
+    "face_count": 2,
+    "est_age": [
+     30,
+     33
+    ],
+    "phash": "ed921b80ac5531af",
+    "motion": 0.05,
+    "ocr_text": "",
+    "scene_change": false
+   },
+   {
+    "skin_ratio": 0.12,
+    "face_count": 2,
+    "est_age": [
+     30,
+     33
+    ],
+    "phash": "8bc9953a2b9fadc3",
+    "motion": 0.05,
+    "ocr_text": "",
+    "scene_change": true
+   },
+   {
+    "skin_ratio": 0.12,
+    "face_count": 2,
+    "est_age": [
+     30,
+     33
+    ],
+    "phash": "8bc9953a2b9fadc2",
+    "motion": 0.05,
+    "ocr_text": "",
+    "scene_change": false
+   },
+   {
+    "skin_ratio": 0.12,
+    "face_count": 2,
+    "est_age": [
+     30,
+     33
+    ],
+    "phash": "2a010ef3aaea29d8",
+    "motion": 0.05,
+    "ocr_text": "",
+    "scene_change": true
+   },
+   {
+    "skin_ratio": 0.12,
+    "face_count": 2,
+    "est_age": [
+     30,
+     33
+    ],
+    "phash": "2a010ef3aaea29d9",
+    "motion": 0.05,
+    "ocr_text": "",
+    "scene_change": false
+   },
+   {
+    "skin_ratio": 0.12,
+    "face_count": 2,
+    "est_age": [
+     30,
+     33
+    ],
+    "phash": "c83888ad2a34a5ed",
+    "motion": 0.05,
+    "ocr_text": "",
+    "scene_change": true
+   },
+   {
+    "skin_ratio": 0.12,
+    "face_count": 2,
+    "est_age": [
+     30,
+     33
+    ],
+    "phash": "c83888ad2a34a5ec",
+    "motion": 0.05,
+    "ocr_text": "",
+    "scene_change": false
+   },
+   {
+    "skin_ratio": 0.12,
+    "face_count": 2,
+    "est_age": [
+     30,
+     33
+    ],
+    "phash": "66700266a97f2202",
+    "motion": 0.05,
+    "ocr_text": "",
+    "scene_change": true
+   },
+   {
+    "skin_ratio": 0.12,
+    "face_count": 2,
+    "est_age": [
+     30,
+     33
+    ],
+    "phash": "66700266a97f2203",
+    "motion": 0.05,
+    "ocr_text": "",
+    "scene_change": false
+   },
+   {
+    "skin_ratio": 0.12,
+    "face_count": 2,
+    "est_age": [
+     30,
+     33
+    ],
+    "phash": "04a77c2028c99e17",
+    "motion": 0.05,
+    "ocr_text": "",
+    "scene_change": true
+   },
+   {
+    "skin_ratio": 0.12,
+    "face_count": 2,
+    "est_age": [
+     30,
+     33
+    ],
+    "phash": "04a77c2028c99e16",
+    "motion": 0.05,
+    "ocr_text": "",
+    "scene_change": false
+   },
+   {
+    "skin_ratio": 0.12,
+    "face_count": 2,
+    "est_age": [
+     30,
+     33
+    ],
+    "phash": "a2def5d9a8141a2c",
+    "motion": 0.05,
+    "ocr_text": "",
+    "scene_change": true
+   },
+   {
+    "skin_ratio": 0.12,
+    "face_count": 2,
+    "est_age": [
+     30,
+     33
+    ],
+    "phash": "a2def5d9a8141a2d",
+    "motion": 0.05,
+    "ocr_text": "",
+    "scene_change": false
+   },
+   {
+    "skin_ratio": 0.12,
+    "face_count": 2,
+    "est_age": [
+     30,
+     33
+    ],
+    "phash": "41166f93275e9641",
+    "motion": 0.05,
+    "ocr_text": "",
+    "scene_change": true
+   },
+   {
+    "skin_ratio": 0.12,
+    "face_count": 2,
+    "est_age": [
+     30,
+     33
+    ],
+    "phash": "41166f93275e9640",
+    "motion": 0.05,
+    "ocr_text": "",
+    "scene_change": false
+   },
+   {
+    "skin_ratio": 0.12,
+    "face_count": 2,
+    "est_age": [
+     30,
+     33
+    ],
+    "phash": "df4de94ca6a91256",
+    "motion": 0.05,
+    "ocr_text": "",
+    "scene_change": true
+   },
+   {
+    "skin_ratio": 0.12,
+    "face_count": 2,
+    "est_age": [
+     30,
+     33
+    ],
+    "phash": "df4de94ca6a91257",
+    "motion": 0.05,
+    "ocr_text": "",
+    "scene_change": false
+   },
+   {
+    "skin_ratio": 0.12,
+    "face_count": 2,
+    "est_age": [
+     30,
+     33
+    ],
+    "phash": "7d85630625f38e6b",
+    "motion": 0.05,
+    "ocr_text": "",
+    "scene_change": true
+   },
+   {
+    "skin_ratio": 0.12,
+    "face_count": 2,
+    "est_age": [
+     30,
+     33
+    ],
+    "phash": "7d85630625f38e6a",
+    "motion": 0.05,
+    "ocr_text": "",
+    "scene_change": false
+   },
+   {
+    "skin_ratio": 0.12,
+    "face_count": 2,
+    "est_age": [
+     30,
+     33
+    ],
+    "phash": "1bbcdcbfa53e0a80",
+    "motion": 0.05,
+    "ocr_text": "",
+    "scene_change": true
+   },
+   {
+    "skin_ratio": 0.12,
+    "face_count": 2,
+    "est_age": [
+     30,
+     33
+    ],
+    "phash": "1bbcdcbfa53e0a81",
+    "motion": 0.05,
+    "ocr_text": "",
+    "scene_change": false
+   },
+   {
+    "skin_ratio": 0.12,
+    "face_count": 2,
+    "est_age": [
+     30,
+     33
+    ],
+    "phash": "b9f4567924888695",
+    "motion": 0.05,
+    "ocr_text": "",
+    "scene_change": true
+   },
+   {
+    "skin_ratio": 0.12,
+    "face_count": 2,
+    "est_age": [
+     30,
+     33
+    ],
+    "phash": "b9f4567924888694",
+    "motion": 0.05,
+    "ocr_text": "",
+    "scene_change": false
+   },
+   {
+    "skin_ratio": 0.12,
+    "face_count": 2,
+    "est_age": [
+     30,
+     33
+    ],
+    "phash": "582bd032a3d302aa",
+    "motion": 0.05,
+    "ocr_text": "",
+    "scene_change": true
+   },
+   {
+    "skin_ratio": 0.12,
+    "face_count": 2,
+    "est_age": [
+     30,
+     33
+    ],
+    "phash": "582bd032a3d302ab",
+    "motion": 0.05,
+    "ocr_text": "",
+    "scene_change": false
+   },
+   {
+    "skin_ratio": 0.12,
+    "face_count": 2,
+    "est_age": [
+     30,
+     33
+    ],
+    "phash": "f66349ec231d7ebf",
+    "motion": 0.05,
+    "ocr_text": "",
+    "scene_change": true
+   },
+   {
+    "skin_ratio": 0.12,
+    "face_count": 2,
+    "est_age": [
+     30,
+     33
+    ],
+    "phash": "f66349ec231d7ebe",
+    "motion": 0.05,
+    "ocr_text": "",
+    "scene_change": false
+   },
+   {
+    "skin_ratio": 0.12,
+    "face_count": 2,
+    "est_age": [
+     30,
+     33
+    ],
+    "phash": "949ac3a5a267fad4",
+    "motion": 0.05,
+    "ocr_text": "",
+    "scene_change": true
+   },
+   {
+    "skin_ratio": 0.12,
+    "face_count": 2,
+    "est_age": [
+     30,
+     33
+    ],
+    "phash": "949ac3a5a267fad5",
+    "motion": 0.05,
+    "ocr_text": "",
+    "scene_change": false
+   },
+   {
+    "skin_ratio": 0.12,
+    "face_count": 2,
+    "est_age": [
+     30,
+     33
+    ],
+    "phash": "32d23d5f21b276e9",
+    "motion": 0.05,
+    "ocr_text": "",
+    "scene_change": true
+   },
+   {
+    "skin_ratio": 0.12,
+    "face_count": 2,
+    "est_age": [
+     30,
+     33
+    ],
+    "phash": "32d23d5f21b276e8",
+    "motion": 0.05,
+    "ocr_text": "",
+    "scene_change": false
+   },
+   {
+    "skin_ratio": 0.12,
+    "face_count": 2,
+    "est_age": [
+     30,
+     33
+    ],
+    "phash": "d109b718a0fcf2fe",
+    "motion": 0.05,
+    "ocr_text": "",
+    "scene_change": true
+   },
+   {
+    "skin_ratio": 0.12,
+    "face_count": 2,
+    "est_age": [
+     30,
+     33
+    ],
+    "phash": "d109b718a0fcf2ff",
+    "motion": 0.05,
+    "ocr_text": "",
+    "scene_change": false
+   },
+   {
+    "skin_ratio": 0.12,
+    "face_count": 2,
+    "est_age": [
+     30,
+     33
+    ],
+    "phash": "6f4130d220476f13",
+    "motion": 0.05,
+    "ocr_text": "",
+    "scene_change": true
+   },
+   {
+    "skin_ratio": 0.12,
+    "face_count": 2,
+    "est_age": [
+     30,
+     33
+    ],
+    "phash": "6f4130d220476f12",
+    "motion": 0.05,
+    "ocr_text": "",
+    "scene_change": false
+   },
+   {
+    "skin_ratio": 0.12,
+    "face_count": 2,
+    "est_age": [
+     30,
+     33
+    ],
+    "phash": "0d78aa8b9f91eb28",
+    "motion": 0.05,
+    "ocr_text": "",
+    "scene_change": true
+   },
+   {
+    "skin_ratio": 0.12,
+    "face_count": 2,
+    "est_age": [
+     30,
+     33
+    ],
+    "phash": "0d78aa8b9f91eb29",
+    "motion": 0.05,
+    "ocr_text": "",
+    "scene_change": false
+   },
+   {
+    "skin_ratio": 0.12,
+    "face_count": 2,
+    "est_age": [
+     30,
+     33
+    ],
+    "phash": "abb024451edc673d",
+    "motion": 0.05,
+    "ocr_text": "",
+    "scene_change": true
+   },
+   {
+    "skin_ratio": 0.12,
+    "face_count": 2,
+    "est_age": [
+     30,
+     33
+    ],
+    "phash": "abb024451edc673c",
+    "motion": 0.05,
+    "ocr_text": "",
+    "scene_change": false
+   },
+   {
+    "skin_ratio": 0.12,
+    "face_count": 2,
+    "est_age": [
+     30,
+     33
+    ],
+    "phash": "49e79dfe9e26e352",
+    "motion": 0.05,
+    "ocr_text": "",
+    "scene_change": true
+   },
+   {
+    "skin_ratio": 0.12,
+    "face_count": 2,
+    "est_age": [
+     30,
+     33
+    ],
+    "phash": "49e79dfe9e26e353",
+    "motion": 0.05,
+    "ocr_text": "",
+    "scene_change": false
+   },
+   {
+    "skin_ratio": 0.12,
+    "face_count": 2,
+    "est_age": [
+     30,
+     33
+    ],
+    "phash": "e81f17b81d715f67",
+    "motion": 0.05,
+    "ocr_text": "",
+    "scene_change": true
+   },
+   {
+    "skin_ratio": 0.12,
+    "face_count": 2,
+    "est_age": [
+     30,
+     33
+    ],
+    "phash": "e81f17b81d715f66",
+    "motion": 0.05,
+    "ocr_text": "",
+    "scene_change": false
+   },
+   {
+    "skin_ratio": 0.12,
+    "face_count": 2,
+    "est_age": [
+     30,
+     33
+    ],
+    "phash": "865691719cbbdb7c",
+    "motion": 0.05,
+    "ocr_text": "",
+    "scene_change": true
+   },
+   {
+    "skin_ratio": 0.12,
+    "face_count": 2,
+    "est_age": [
+     30,
+     33
+    ],
+    "phash": "865691719cbbdb7d",
+    "motion": 0.05,
+    "ocr_text": "",
+    "scene_change": false
+   },
+   {
+    "skin_ratio": 0.85,
+    "face_count": 2,
+    "est_age": [
+     30,
+     33
+    ],
+    "phash": "248e0b2b1c065791",
+    "motion": 0.05,
+    "ocr_text": "",
+    "scene_change": true
+   },
+   {
+    "skin_ratio": 0.85,
+    "face_count": 2,
+    "est_age": [
+     30,
+     33
+    ],
+    "phash": "248e0b2b1c065790",
+    "motion": 0.05,
+    "ocr_text": "",
+    "scene_change": false
+   },
+   {
+    "skin_ratio": 0.85,
+    "face_count": 2,
+    "est_age": [
+     30,
+     33
+    ],
+    "phash": "c2c584e49b50d3a6",
+    "motion": 0.05,
+    "ocr_text": "",
+    "scene_change": true
+   },
+   {
+    "skin_ratio": 0.85,
+    "face_count": 2,
+    "est_age": [
+     30,
+     33
+    ],
+    "phash": "c2c584e49b50d3a7",
+    "motion": 0.05,
+    "ocr_text": "",
+    "scene_change": false
+   },
+   {
+    "skin_ratio": 0.85,
+    "face_count": 2,
+    "est_age": [
+     30,
+     33
+    ],
+    "phash": "60fcfe9e1a9b4fbb",
+    "motion": 0.05,
+    "ocr_text": "",
+    "scene_change": true
+   },
+   {
+    "skin_ratio": 0.85,
+    "face_count": 2,
+    "est_age": [
+     30,
+     33
+    ],
+    "phash": "60fcfe9e1a9b4fba",
+    "motion": 0.05,
+    "ocr_text": "",
+    "scene_change": false
+   },
+   {
+    "skin_ratio": 0.85,
+    "face_count": 2,
+    "est_age": [
+     30,
+     33
+    ],
+    "phash": "ff34785799e5cbd0",
+    "motion": 0.05,
+    "ocr_text": "",
+    "scene_change": true
+   },
+   {
+    "skin_ratio": 0.85,
+    "face_count": 2,
+    "est_age": [
+     30,
+     33
+    ],
+    "phash": "ff34785799e5cbd1",
+    "motion": 0.05,
+    "ocr_text": "",
+    "scene_change": false
+   },
+   {
+    "skin_ratio": 0.85,
+    "face_count": 2,
+    "est_age": [
+     30,
+     33
+    ],
+    "phash": "9d6bf211193047e5",
+    "motion": 0.05,
+    "ocr_text": "",
+    "scene_change": true
+   },
+   {
+    "skin_ratio": 0.85,
+    "face_count": 2,
+    "est_age": [
+     30,
+     33
+    ],
+    "phash": "9d6bf211193047e4",
+    "motion": 0.05,
+    "ocr_text": "",
+    "scene_change": false
+   }
+  ]
+ }
+}

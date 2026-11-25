@@ -1,0 +1,27 @@
+{
+ "description": "Possibly self-harm: needs a human",
+ "expected": {
+  "ws_verified": "held",
+  "ws_unverified": "held"
+ },
+ "media": {
+  "type": "image",
+  "source": "upload",
+  "frames": [
+   {
+    "skin_ratio": 0.35,
+    "face_count": 1,
+    "est_age": [
+     26
+    ],
+    "phash": "d5336963eefba1f8",
+    "motion": 0.05,
+    "ocr_text": "",
+    "scene_change": false,
+    "_scores": {
+     "self_harm": 0.6
+    }
+   }
+  ]
+ }
+}

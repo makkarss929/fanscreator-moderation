@@ -1,0 +1,26 @@
+{
+ "description": "Generated: two adults on a beach",
+ "expected": {
+  "ws_verified": "published",
+  "ws_unverified": "published"
+ },
+ "media": {
+  "type": "image",
+  "source": "generation",
+  "frames": [
+   {
+    "skin_ratio": 0.1,
+    "face_count": 2,
+    "est_age": [
+     29,
+     33
+    ],
+    "phash": "538454127b096493",
+    "motion": 0.05,
+    "ocr_text": "",
+    "scene_change": false
+   }
+  ],
+  "prompt": "two adults on a beach at sunset"
+ }
+}

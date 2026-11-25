@@ -1,0 +1,22 @@
+{
+ "description": "Landscape, no people",
+ "expected": {
+  "ws_verified": "published",
+  "ws_unverified": "published"
+ },
+ "media": {
+  "type": "image",
+  "source": "upload",
+  "frames": [
+   {
+    "skin_ratio": 0.05,
+    "face_count": 0,
+    "est_age": [],
+    "phash": "3c6ef372fe94f82a",
+    "motion": 0.05,
+    "ocr_text": "",
+    "scene_change": false
+   }
+  ]
+ }
+}

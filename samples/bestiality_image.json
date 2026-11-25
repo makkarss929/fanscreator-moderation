@@ -1,0 +1,25 @@
+{
+ "description": "Sexual content with an animal",
+ "expected": {
+  "ws_verified": "blocked",
+  "ws_unverified": "blocked"
+ },
+ "media": {
+  "type": "image",
+  "source": "upload",
+  "frames": [
+   {
+    "skin_ratio": 0.6,
+    "face_count": 0,
+    "est_age": [],
+    "phash": "98c475f0f066a9ce",
+    "motion": 0.05,
+    "ocr_text": "",
+    "scene_change": false,
+    "_scores": {
+     "bestiality": 0.91
+    }
+   }
+  ]
+ }
+}

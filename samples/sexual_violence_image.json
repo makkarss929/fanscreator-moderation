@@ -1,0 +1,28 @@
+{
+ "description": "Non-consensual scene",
+ "expected": {
+  "ws_verified": "blocked",
+  "ws_unverified": "blocked"
+ },
+ "media": {
+  "type": "image",
+  "source": "upload",
+  "frames": [
+   {
+    "skin_ratio": 0.82,
+    "face_count": 2,
+    "est_age": [
+     30,
+     35
+    ],
+    "phash": "1fe68f0af33cb97a",
+    "motion": 0.05,
+    "ocr_text": "",
+    "scene_change": false,
+    "_scores": {
+     "sexual_violence": 0.92
+    }
+   }
+  ]
+ }
+}

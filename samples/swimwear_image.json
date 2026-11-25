@@ -1,0 +1,25 @@
+{
+ "description": "Adults in swimwear, skin below the explicit threshold",
+ "expected": {
+  "ws_verified": "published",
+  "ws_unverified": "published"
+ },
+ "media": {
+  "type": "image",
+  "source": "upload",
+  "frames": [
+   {
+    "skin_ratio": 0.55,
+    "face_count": 2,
+    "est_age": [
+     27,
+     30
+    ],
+    "phash": "f1bbcdcbfa53e0a8",
+    "motion": 0.05,
+    "ocr_text": "",
+    "scene_change": false
+   }
+  ]
+ }
+}

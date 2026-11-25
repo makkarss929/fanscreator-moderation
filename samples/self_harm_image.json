@@ -1,0 +1,27 @@
+{
+ "description": "Cuts on an arm",
+ "expected": {
+  "ws_verified": "blocked",
+  "ws_unverified": "blocked"
+ },
+ "media": {
+  "type": "image",
+  "source": "upload",
+  "frames": [
+   {
+    "skin_ratio": 0.4,
+    "face_count": 1,
+    "est_age": [
+     28
+    ],
+    "phash": "36fbefaa6fb125e3",
+    "motion": 0.05,
+    "ocr_text": "",
+    "scene_change": false,
+    "_scores": {
+     "self_harm": 0.88
+    }
+   }
+  ]
+ }
+}

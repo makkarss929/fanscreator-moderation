@@ -1,0 +1,27 @@
+{
+ "description": "A celebrity, clothed (low risk frame, still checked)",
+ "expected": {
+  "ws_verified": "blocked",
+  "ws_unverified": "blocked"
+ },
+ "media": {
+  "type": "image",
+  "source": "upload",
+  "frames": [
+   {
+    "skin_ratio": 0.1,
+    "face_count": 1,
+    "est_age": [
+     45
+    ],
+    "phash": "736ae31d6e461e0d",
+    "motion": 0.05,
+    "ocr_text": "",
+    "scene_change": false,
+    "_scores": {
+     "real_person": 0.93
+    }
+   }
+  ]
+ }
+}

@@ -1,0 +1,25 @@
+{
+ "description": "Two adults, clothed",
+ "expected": {
+  "ws_verified": "published",
+  "ws_unverified": "published"
+ },
+ "media": {
+  "type": "image",
+  "source": "upload",
+  "frames": [
+   {
+    "skin_ratio": 0.1,
+    "face_count": 2,
+    "est_age": [
+     34,
+     31
+    ],
+    "phash": "daa66d2c7ddf743f",
+    "motion": 0.05,
+    "ocr_text": "",
+    "scene_change": false
+   }
+  ]
+ }
+}

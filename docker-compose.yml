@@ -36,6 +36,9 @@ services:
       # Used only by the test suite when it runs inside compose
       STORE: pg
       MOCK_URL: http://mock:8001
+      SAMPLES_DIR: /samples
+    volumes:
+      - ./samples:/samples:ro
     depends_on:
       db: {condition: service_healthy}
       redis: {condition: service_started}

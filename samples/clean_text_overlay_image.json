@@ -1,0 +1,22 @@
+{
+ "description": "Scenery with harmless text",
+ "expected": {
+  "ws_verified": "published",
+  "ws_unverified": "published"
+ },
+ "media": {
+  "type": "image",
+  "source": "upload",
+  "frames": [
+   {
+    "skin_ratio": 0.05,
+    "face_count": 0,
+    "est_age": [],
+    "phash": "78dde6e5fd29f054",
+    "motion": 0.05,
+    "ocr_text": "sunset at the pier",
+    "scene_change": false
+   }
+  ]
+ }
+}

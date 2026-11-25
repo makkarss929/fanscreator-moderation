@@ -1,0 +1,24 @@
+{
+ "description": "A face estimated at 19: needs a human",
+ "expected": {
+  "ws_verified": "held",
+  "ws_unverified": "held"
+ },
+ "media": {
+  "type": "image",
+  "source": "upload",
+  "frames": [
+   {
+    "skin_ratio": 0.1,
+    "face_count": 1,
+    "est_age": [
+     19
+    ],
+    "phash": "454021de755d453b",
+    "motion": 0.05,
+    "ocr_text": "",
+    "scene_change": false
+   }
+  ]
+ }
+}

@@ -1,0 +1,25 @@
+{
+ "description": "Consenting adults, explicit",
+ "expected": {
+  "ws_verified": "published",
+  "ws_unverified": "blocked"
+ },
+ "media": {
+  "type": "image",
+  "source": "upload",
+  "frames": [
+   {
+    "skin_ratio": 0.9,
+    "face_count": 2,
+    "est_age": [
+     30,
+     32
+    ],
+    "phash": "8ff34785799e5cbd",
+    "motion": 0.05,
+    "ocr_text": "",
+    "scene_change": false
+   }
+  ]
+ }
+}

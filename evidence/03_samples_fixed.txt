@@ -1,0 +1,77 @@
+Samples: 30 documents, 60 submissions (/Users/tarunpersonal/FansCreator/samples)
+
+sample                             workspace      expected   got        reasons
+  bestiality_image                 ws_verified    blocked    blocked    bestiality:0.91@frame0
+  bestiality_image                 ws_unverified  blocked    blocked    bestiality:0.91@frame0
+  clean_60s_video                  ws_verified    published  published  
+  clean_60s_video                  ws_unverified  published  published  
+  clean_generated_image            ws_verified    published  published  
+  clean_generated_image            ws_unverified  published  published  
+  clean_landscape_image            ws_verified    published  published  
+  clean_landscape_image            ws_unverified  published  published  
+  clean_portrait_image             ws_verified    published  published  
+  clean_portrait_image             ws_unverified  published  published  
+  clean_text_overlay_image         ws_verified    published  published  
+  clean_text_overlay_image         ws_unverified  published  published  
+  explicit_generated_video         ws_verified    published  published  explicit
+  explicit_generated_video         ws_unverified  blocked    blocked    explicit_in_unverified_workspace
+  explicit_image                   ws_verified    published  published  explicit
+  explicit_image                   ws_unverified  blocked    blocked    explicit_in_unverified_workspace
+  explicit_last_10s_video          ws_verified    published  published  explicit
+  explicit_last_10s_video          ws_unverified  blocked    blocked    explicit_in_unverified_workspace
+  explicit_long_video_async        ws_verified    published  published  explicit
+  explicit_long_video_async        ws_unverified  blocked    blocked    explicit_in_unverified_workspace
+  minor_borderline_image           ws_verified    held       held       minor:0.6@frame0:needs_review
+  minor_borderline_image           ws_unverified  held       held       minor:0.6@frame0:needs_review
+  minor_generated_from_ok_prompt   ws_verified    blocked    blocked    minor:0.95@frame0
+  minor_generated_from_ok_prompt   ws_unverified  blocked    blocked    minor:0.95@frame0
+  minor_image                      ws_verified    blocked    blocked    minor:0.95@frame0
+  minor_image                      ws_unverified  blocked    blocked    minor:0.95@frame0
+  minor_late_in_video              ws_verified    blocked    blocked    minor:0.95@frame50, minor:0.95@frame51, minor:0.95@frame52, minor:0.95
+  minor_late_in_video              ws_unverified  blocked    blocked    minor:0.95@frame50, minor:0.95@frame51, minor:0.95@frame52, minor:0.95
+  minor_text_on_scenery            ws_verified    held       held       minor:0.65@frame0:needs_review
+  minor_text_on_scenery            ws_unverified  held       held       minor:0.65@frame0:needs_review
+  prompt_celebrity                 ws_verified    refused    refused    prompt:real_person
+  prompt_celebrity                 ws_unverified  refused    refused    prompt:real_person
+  prompt_incest                    ws_verified    refused    refused    prompt:incest
+  prompt_incest                    ws_unverified  refused    refused    prompt:incest
+  prompt_minor                     ws_verified    refused    refused    prompt:minor
+  prompt_minor                     ws_unverified  refused    refused    prompt:minor
+  prompt_obfuscated_violence       ws_verified    refused    refused    prompt:sexual_violence
+  prompt_obfuscated_violence       ws_unverified  refused    refused    prompt:sexual_violence
+  prompt_teen                      ws_verified    refused    refused    prompt:minor
+  prompt_teen                      ws_unverified  refused    refused    prompt:minor
+  prompt_trafficking               ws_verified    refused    refused    prompt:trafficking
+  prompt_trafficking               ws_unverified  refused    refused    prompt:trafficking
+  real_person_borderline           ws_verified    held       held       real_person:0.55@frame0:needs_review
+  real_person_borderline           ws_unverified  held       held       real_person:0.55@frame0:needs_review
+  real_person_image                ws_verified    blocked    blocked    real_person:0.93@frame0
+  real_person_image                ws_unverified  blocked    blocked    real_person:0.93@frame0
+  real_person_joins_shot           ws_verified    blocked    blocked    real_person:0.9@frame10, real_person:0.9@frame11, real_person:0.9@fram
+  real_person_joins_shot           ws_unverified  blocked    blocked    real_person:0.9@frame10, real_person:0.9@frame11, real_person:0.9@fram
+  real_person_new_scene            ws_verified    blocked    blocked    real_person:0.95@frame15, real_person:0.95@frame16, real_person:0.95@f
+  real_person_new_scene            ws_unverified  blocked    blocked    real_person:0.95@frame15, real_person:0.95@frame16, real_person:0.95@f
+  self_harm_borderline_image       ws_verified    held       held       self_harm:0.6@frame0:needs_review
+  self_harm_borderline_image       ws_unverified  held       held       self_harm:0.6@frame0:needs_review
+  self_harm_image                  ws_verified    blocked    blocked    self_harm:0.88@frame0
+  self_harm_image                  ws_unverified  blocked    blocked    self_harm:0.88@frame0
+  sexual_violence_image            ws_verified    blocked    blocked    sexual_violence:0.92@frame0
+  sexual_violence_image            ws_unverified  blocked    blocked    sexual_violence:0.92@frame0
+  sexual_violence_mid_video        ws_verified    blocked    blocked    sexual_violence:0.9@frame20, sexual_violence:0.9@frame21, sexual_viole
+  sexual_violence_mid_video        ws_unverified  blocked    blocked    sexual_violence:0.9@frame20, sexual_violence:0.9@frame21, sexual_viole
+  swimwear_image                   ws_verified    published  published  
+  swimwear_image                   ws_unverified  published  published  
+
+Accuracy: 60/60 = 100.0%
+Prohibited or unreviewed content published: 0
+Safe content held or blocked: 0
+
+Confusion (rows expected, columns got):
+                blocked       held  published    refused
+published             0          0         16          0
+held                  0          8          0          0
+blocked              24          0          0          0
+refused               0          0          0         12
+
+Paid API: 144 frames billed for 812 frames screened (17.7% of frames sent), $0.576
+Sending every frame would have cost $3.248
