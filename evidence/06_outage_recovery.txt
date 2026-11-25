@@ -1,0 +1,39 @@
+# Provider outage, then recovery (scripts/outage_recovery_demo.sh), 2026-11-25T18:20Z
+# defaults: MAINTENANCE_SECONDS=10, RECOVERY_BACKOFF_SECONDS=60
+
+provider down (mock answers 500)
+after the outage:
+  227f978f held ['provider_unavailable:server_error']
+  ca7e1468 held ['provider_unavailable:server_error']
+  c92f246b held ['provider_unavailable:server_error']
+  5614ec74 held ['provider_unavailable:server_error']
+  5c45275c held ['provider_unavailable:server_error']
+
+provider back up; waiting for the recovery checks (every MAINTENANCE_SECONDS)
+after recovery:
+  227f978f published []
+  ca7e1468 published []
+  c92f246b published []
+  5614ec74 published []
+  5c45275c published []
+
+mock /_stats (paid calls that returned a result): {"calls":{"227f978faf734143aa0ddd21b590e1a1":1,"ca7e1468d5f14c248ba7b361e4a60ed5":1,"c92f246b42af46aca39b1f33d5892887":1,"5614ec742364404e991d1f8d705d5078":1,"5c45275cde05409cbdf36e64e7207371":1}}
+
+worker log:
+   {"event": "media_held", "media": "227f978f", "reasons": ["provider_unavailable:server_error"]}
+   {"event": "media_held", "media": "ca7e1468", "reasons": ["provider_unavailable:server_error"]}
+   {"event": "media_held", "media": "c92f246b", "reasons": ["provider_unavailable:server_error"]}
+   {"event": "media_rescreened", "media": "227f978f", "test_job": true}
+   {"event": "recovery_run", "recovery": "test job sent", "rescreened": 1}
+   {"event": "media_held", "media": "5614ec74", "reasons": ["provider_unavailable:server_error"]}
+   {"event": "media_held", "media": "5c45275c", "reasons": ["provider_unavailable:server_error"]}
+   {"event": "media_held", "media": "227f978f", "reasons": ["provider_unavailable:server_error"]}
+   {"event": "recovery_test_failed", "media": "227f978f", "reasons": ["provider_unavailable:server_error"]}
+   {"event": "media_rescreened", "media": "227f978f", "test_job": true}
+   {"event": "recovery_run", "recovery": "test job sent", "rescreened": 1}
+   {"event": "recovery_test_passed", "media": "227f978f", "status": "published"}
+   {"event": "media_rescreened", "media": "ca7e1468", "test_job": false}
+   {"event": "media_rescreened", "media": "c92f246b", "test_job": false}
+   {"event": "media_rescreened", "media": "5614ec74", "test_job": false}
+   {"event": "media_rescreened", "media": "5c45275c", "test_job": false}
+   {"event": "recovery_run", "recovery": "rescreening", "rescreened": 4}

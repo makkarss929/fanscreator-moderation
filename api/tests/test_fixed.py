@@ -151,7 +151,7 @@ def test_3_a_running_job_is_claimable_again_only_after_its_lease_expires(store):
     other = store.create_job(store.create_media("ws_verified", clean_image())["id"])
     assert store.claim_job(other, lease_seconds=0)["attempt"] == 1
     again = store.claim_job(other, lease_seconds=60)                   # lease expired: the worker died
-    assert again == {"attempt": 2, "crashed": True}
+    assert again == {"attempt": 2, "crashed": True, "provider_called": False}
 
 
 # ---- 4. save before deciding ------------------------------------------------------------------

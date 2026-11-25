@@ -4,6 +4,8 @@ A job is acked only after the handler (or fail_closed) is done with it. While it
 pushes back both the queue's redelivery deadline and the job's lease, so a long video is not handed
 to a second worker. If this process dies, neither is pushed back: the queue redelivers the job and
 the next worker's claim succeeds because the lease has expired.
+
+Between jobs the worker also runs the recovery checks (app/recovery.py).
 """
 import functools
 import threading
@@ -12,6 +14,7 @@ import time
 from .config import Settings
 from .log import event
 from .provider import build_provider
+from .recovery import Recovery
 from .store import PgStore
 from .taskqueue import RedisQueue
 
@@ -88,10 +91,15 @@ def main() -> None:
     store.init_schema()
     queue, provider, run_job = RedisQueue(settings.redis_url, visibility_seconds=settings.visibility_seconds), build_provider(settings), load_handler(settings.handler, settings)
     event("worker_started", handler=settings.handler)
+    recovery = Recovery(store, queue, settings)
     moved = queue.migrate_legacy(lambda job_id: _workspace_of(store, job_id))
     if moved:
         event("legacy_jobs_moved", jobs=moved)
     while True:
+        try:
+            recovery.maybe_run()
+        except Exception as exc:   # never let a recovery check stop the worker from screening
+            event("recovery_failed", error=str(exc))
         try:
             requeued, dead = queue.requeue_expired()
             if requeued or dead:

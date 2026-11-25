@@ -56,12 +56,27 @@ def mock(mock_url):
         client.post("/_reset")
 
 
+@pytest.fixture(scope="session")
+def test_database_url():
+    """STORE=pg tests use their own database (moderation_test), never the one the running stack uses."""
+    import psycopg
+    url = Settings.from_env().database_url
+    base, _, name = url.rpartition("/")
+    test_name = f"{name}_test"
+    with psycopg.connect(url, autocommit=True) as conn:
+        if not conn.execute("SELECT 1 FROM pg_database WHERE datname = %s", (test_name,)).fetchone():
+            conn.execute(f'CREATE DATABASE "{test_name}"')
+    return f"{base}/{test_name}"
+
+
 @pytest.fixture
-def store():
+def store(request):
     if os.getenv("STORE") == "pg":
         from app.store import PgStore
-        pg = PgStore(Settings.from_env().database_url)
+        pg = PgStore(request.getfixturevalue("test_database_url"))
         pg.init_schema()
+        with pg.pool.connection() as conn:   # each test starts empty, apart from the seeded users
+            conn.execute("TRUNCATE provider_results, jobs, media")
         yield pg
         pg.close()   # one pool per test; left open they exhaust Postgres's connection limit
         return

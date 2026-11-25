@@ -9,6 +9,10 @@
   fail closed  no decision after the last attempt means held, never published          (rule 5, symptom 1)
   save first   the provider result is stored before deciding, so a crash after scoring
                loses nothing: the redelivered job decides from the stored result
+  lost result  "call started" is recorded before the first paid call. A redelivered job that finds
+               it set but no stored result crashed mid-call; that call may have been billed, so the
+               media is held (provider_result_lost) rather than paid for again, unless the provider
+               honours the Idempotency-Key (PROVIDER_IDEMPOTENT=true), in which case it is re-sent
   async        a 202 waits for the signed callback, which applies the scores once      (rules 7, 8)
 
 The prompt check (rule 4, symptom 3) and the review-queue error (symptom 5) are in main.py.
@@ -31,11 +35,12 @@ class Policy:
     max_backoff: float = 5.0
     lease_seconds: float = 60.0
     media_dir: str = "/data/media"
+    provider_idempotent: bool = False
 
     @classmethod
     def from_settings(cls, settings) -> "Policy":
         return cls(settings.max_attempts, settings.retry_backoff, settings.max_backoff, settings.lease_seconds,
-                   settings.media_dir)
+                   settings.media_dir, settings.provider_idempotent)
 
 
 RETRY_KINDS = {ProviderTimeout: "timeout", ProviderUnavailable: "unreachable", ProviderRateLimited: "rate_limited",
@@ -86,7 +91,14 @@ def run_job(job_id: str, store, provider, policy: Policy = Policy()) -> str:
         store.finish_job(job_id, "done")
         return "done"
 
+    if claim.get("provider_called") and not policy.provider_idempotent:
+        # an earlier attempt called the provider and died before saving the answer: paying again could
+        # bill twice (rule 8), and publishing unchecked is never an option (rule 5), so a human decides
+        event("provider_result_lost", why="earlier attempt crashed after calling the provider", **ctx)
+        return _hold_and_fail(store, job_id, media, ["provider_result_lost"], ctx)
+
     to_send = [frames[i] for i in screening.send]
+    store.mark_provider_called(job_id)
     result = None
     for call in range(1, policy.max_attempts + 1):
         try:

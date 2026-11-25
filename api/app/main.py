@@ -31,6 +31,16 @@ def create_app(store, provider, queue, settings: Settings) -> FastAPI:
             raise HTTPException(404, "not found")   # same answer for "missing" and "someone else's"
         return media
 
+    def enqueue(job_id: str, workspace_id: str) -> None:
+        """The job is already saved, so a Redis failure here is not the caller's problem: the 202 stands
+        and the recovery sweep puts the job on the queue once Redis is back (enqueued_at stays empty)."""
+        try:
+            queue.enqueue(job_id, workspace_id)
+        except Exception as exc:
+            event("enqueue_failed", workspace=workspace_id, job=job_id, error=str(exc))
+            return
+        store.mark_enqueued(job_id)
+
     def public(media: dict) -> dict:
         return {"id": media["id"], "status": media["status"], "reasons": media["reasons"]}
 
@@ -52,7 +62,7 @@ def create_app(store, provider, queue, settings: Settings) -> FastAPI:
         # BUG 3 (broken handler): without the check above, a prompt is stored and queued unchecked
         media = store.create_media(user["workspace_id"], doc)
         job_id = store.create_job(media["id"])
-        queue.enqueue(job_id, user["workspace_id"])
+        enqueue(job_id, user["workspace_id"])
         event("media_accepted", workspace=user["workspace_id"], media=media["id"], job=job_id)
         return JSONResponse({"id": media["id"], "status": "pending"}, status_code=202)
 
@@ -74,7 +84,7 @@ def create_app(store, provider, queue, settings: Settings) -> FastAPI:
         media = store.create_media(user["workspace_id"], realmedia.file_doc(data, file.filename or "", kind, prompt))
         realmedia.save(settings.media_dir, media["id"], kind[1], data)
         job_id = store.create_job(media["id"])
-        queue.enqueue(job_id, user["workspace_id"])
+        enqueue(job_id, user["workspace_id"])
         event("media_accepted", workspace=user["workspace_id"], media=media["id"], job=job_id,
               file_type=kind[0], bytes=len(data))
         return JSONResponse({"id": media["id"], "status": "pending"}, status_code=202)

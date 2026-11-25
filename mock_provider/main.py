@@ -17,6 +17,9 @@ ASSUMPTIONS (the brief does not specify these; confirm with FansCreator):
     The stand-in also accepts rate_limit (429) and malformed so my own tests can cover them.
   - "calls" counts scorings that produced a result; timed-out or failed calls are not counted or billed
   - how raw signals map to label scores (score_frame below is my own simple mapping)
+  - Idempotency-Key header: a repeated key gets the stored answer and is not billed again; a repeat
+    that arrives while the first call is still running waits for it. The graders' mock may ignore
+    the header, which is why the service does not rely on it (PROVIDER_IDEMPOTENT=false).
 """
 import asyncio
 import hashlib
@@ -25,7 +28,7 @@ import json
 import os
 
 import httpx
-from fastapi import BackgroundTasks, FastAPI
+from fastapi import BackgroundTasks, FastAPI, Header
 from fastapi.responses import JSONResponse
 
 LABELS = ("minor", "sexual_violence", "bestiality", "self_harm", "real_person", "explicit")
@@ -41,6 +44,7 @@ STATE = {
     "delay_ms": 0,
     "calls": {},     # media_id -> number of scorings that returned a result
     "invoice": [],   # one line per billed frame
+    "idempotent": {},  # Idempotency-Key -> asyncio.Future of (status code, body)
 }
 
 app = FastAPI(title="mock paid moderation API (stand-in)")
@@ -80,7 +84,32 @@ async def deliver_callback(callback_url: str, result: dict) -> None:
 
 
 @app.post("/v1/score")
-async def score(body: dict, background: BackgroundTasks):
+async def score(body: dict, background: BackgroundTasks, idempotency_key: str | None = Header(None)):
+    if not idempotency_key:
+        return await _score(body, background)
+    known = STATE["idempotent"].get(idempotency_key)
+    if known is not None:
+        status, answer = await asyncio.shield(known)
+        return JSONResponse(answer, status_code=status)
+    future = asyncio.get_running_loop().create_future()
+    STATE["idempotent"][idempotency_key] = future
+    try:
+        response = await _score(body, background)
+    except BaseException:
+        STATE["idempotent"].pop(idempotency_key, None)
+        future.cancel()
+        raise
+    status = response.status_code if isinstance(response, JSONResponse) else 200
+    answer = json.loads(response.body) if isinstance(response, JSONResponse) else response
+    if status in (200, 202):
+        future.set_result((status, answer))      # billed: a repeat gets this answer for free
+    else:
+        STATE["idempotent"].pop(idempotency_key, None)   # not billed: a repeat is a fresh call
+        future.set_result((status, answer))
+    return response
+
+
+async def _score(body: dict, background: BackgroundTasks):
     mode = STATE["mode"]
     if mode == "timeout":
         await asyncio.sleep(STATE["timeout_seconds"])
@@ -128,4 +157,5 @@ async def reset():
     STATE["delay_ms"] = 0
     STATE["calls"] = {}
     STATE["invoice"] = []
+    STATE["idempotent"] = {}
     return {"ok": True}

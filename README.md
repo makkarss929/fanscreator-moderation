@@ -1,8 +1,9 @@
 # Content moderation service (FansCreator test task)
 
 Status: **work in progress**. Done: the incident reproduced (`HANDLER=broken`) and fixed (default),
-the review queue page, the cheap local first pass, labelled samples, and a real provider for real
-image and video uploads, and a reliable queue that is fair between workspaces. Still to come: the workload run and Part 3.
+the review queue page, the cheap local first pass, labelled samples, a real provider for real image
+and video uploads, a reliable queue that is fair between workspaces, and recovery from provider
+outages and lost callbacks. Still to come: the workload run and Part 3.
 
 ## Run
 
@@ -43,7 +44,7 @@ http://localhost:3000, one page in React + TypeScript (`web/`), served by nginx,
 ## Tests
 
 ```bash
-# against Postgres and the mock service, inside compose
+# against Postgres (its own database, moderation_test), Redis and the mock service, inside compose
 docker compose run --rm api python -m pytest -q
 
 # fast loop without Docker (in-memory store, mock stand-in started on a free port)
@@ -122,17 +123,40 @@ it for good, and a burst of 200 uploads from one workspace made every other work
 **Worker killed mid-burst** (`scripts/worker_crash_demo.sh`, `evidence/05_worker_crash.txt`): 8 jobs
 were submitted for `ws_unverified`, then 2 for `ws_verified`, and the worker was killed with `SIGKILL`
 during the second job. After the restart, the `ws_verified` jobs were taken next, alternating with the
-backlog, rather than after it. The killed job was redelivered (`delivery: 2`, `after_crash: true`) and
-decided, and all 10 got a decision.
+backlog, rather than after it. The killed job was redelivered (`delivery: 2`, `after_crash: true`)
+and held as `provider_result_lost` (next section). All 10 got a decision, and `/_stats` shows exactly
+one paid call per item.
 
-The killed job was billed twice (`/_stats` shows 2 calls for it). The worker died while its provider
-call was in flight, before the result could be saved, so the provider finished and billed a call
-nobody received. Redelivery cannot avoid this. Only a provider that accepts an idempotency key can,
-and the brief's contract has none (see Remaining limits).
+### Recovery: the gaps the fix left (`api/app/recovery.py`)
 
-Not done yet (next): re-screening media held during an outage once the provider recovers, holding
-media whose callback never arrives, and the case of a worker that dies after the provider scored but
-before the result was saved.
+Every `MAINTENANCE_SECONDS` (10 s), one worker, holding a Redis lock, runs these checks between jobs.
+
+| Gap | What happens now | Reason |
+|---|---|---|
+| **Provider outage.** Media held as `provider_unavailable:*` stays held after the provider is back. | **One test job first:** the oldest outage hold is re-screened alone. If it gets a real answer (any decision that isn't another outage hold), the rest follow, `RESCREEN_BATCH` (20) per run. If it's held for the outage again, the next test waits `RECOVERY_BACKOFF_SECONDS` (60 s, doubled each time, up to 15 min). An item is re-screened at most `MAX_RESCREENS` (3) times, then a human decides. | A reviewer's approve or reject in the meantime always wins: only a held outage item can go back to pending, in one transaction with its new job. |
+| **Callback never arrives.** A `202` left the media pending forever. | After `CALLBACK_TIMEOUT_SECONDS` (10 min) the media is held as `callback_timeout`. A late callback is still stored for the reviewer but doesn't overturn the hold. | Rule 5: pending forever is unchecked in practice. |
+| **Crash between scoring and saving.** The redelivered job paid again (seen in item 8's demo). | The worker records "call started" (`jobs.provider_called_at`) before the first paid call. A redelivered job that finds it set but no saved result is held as `provider_result_lost`, not sent again. With `PROVIDER_IDEMPOTENT=true` it's re-sent instead, because the key makes the repeat free. | Rule 8, without giving up rule 5: a human decides, and nothing is published unchecked. |
+| **Job never reached Redis.** The enqueue failed after the job was saved. | The API still answers `202`, because the job is saved, and logs `enqueue_failed`. Jobs still `queued` without `enqueued_at` after `ENQUEUE_GRACE_SECONDS` (30 s) are put on the queue. So are `running` jobs whose lease ran out more than twice the queue deadline ago, which happens when Redis loses its data. | The job claim makes a duplicate delivery harmless. |
+
+**Provider down, then back** (`scripts/outage_recovery_demo.sh`, `evidence/06_outage_recovery.txt`):
+1. With the mock answering 500, 5 uploads were held as `provider_unavailable:server_error`.
+2. The first test job ran while the provider was still down. It was held again (`recovery_test_failed`), and nothing else was sent.
+3. After the back-off, the provider was up and the second test job was published (`recovery_test_passed`).
+4. The other 4 were then re-screened together.
+
+All 5 were published, each with one paid call.
+
+**The slow-mode decision.** A timeout means "unknown", not "not scored": the provider may still finish
+and bill the call, and the mock does that in `slow` mode.
+- **The request:** every paid call carries `Idempotency-Key: <media id>`, the same key on retries and
+  after re-screening. A provider that honours it answers a repeat from its stored result for free. The
+  stand-in mock does, and a test shows a retry after a client timeout billed once.
+- **Timeouts:** they're still retried up to `PROVIDER_MAX_ATTEMPTS`. When the provider does not honour
+  the key, that can bill twice. Not retrying would hold every slow upload for a human.
+- **Why:** never publishing unchecked (rule 5) wins over never paying twice (rule 8). The client
+  timeout (`PROVIDER_TIMEOUT_SECONDS`, 5 s) sits well above normal latency to keep that rare.
+- **Across a crash:** since nobody knows whether the graders' provider honours the key, the default
+  (`PROVIDER_IDEMPOTENT=false`) holds the media instead of paying again.
 
 ## 3. Before and after
 TODO: media published unchecked, provider calls per upload, age of the oldest waiting job.
@@ -312,21 +336,22 @@ The brief does not specify these. They are isolated so each is a one-place chang
 - **`/_stats` calls**: counts scorings that returned a result; timed-out and failed calls are not counted or billed.
 - **Signal-to-score mapping in the stand-in** is my own and exists only so tests have something to score. A frame's `_scores`
   overrides it, to stand in for what a real provider would see in the pixels (used by `samples/`).
-- **Timeouts are retried.** A timeout means "unknown", not "not scored": the provider may still finish
-  and bill the call. Retrying keeps media moving but can bill twice for a slow call; not retrying
-  would hold more media for humans. I retry up to `PROVIDER_MAX_ATTEMPTS` and keep the client timeout
-  (`PROVIDER_TIMEOUT_SECONDS`) well above the provider's normal latency. Never publishing unchecked
-  (rule 5) wins over never paying twice (rule 8) when they conflict.
+- **Timeouts are retried**, with the same `Idempotency-Key` on each call. See "The slow-mode
+  decision" in section 2: a timeout means "unknown", and rule 5 wins over rule 8.
+- **Idempotency key.** Every paid call sends `Idempotency-Key: <media id>`. The brief doesn't mention
+  one. A provider that ignores the header is unaffected, and `PROVIDER_IDEMPOTENT=true` tells the
+  service the provider honours it, so a job redelivered after a crash is re-sent rather than held.
 - **Malformed answers are retried** the same way, for the same reason: the provider answered, so the
   call may have been billed, but a broken response is usually transient.
 
 ## Remaining limits
 
-- **A crash during a provider call can bill that call twice.** The redelivered job calls again because
-  the first result was never saved. The fix is an idempotency key in the request, for example the
-  media id, which the provider uses to return the stored result. That needs the provider's support.
-- **A job that never reached Redis.** If Redis fails between `create_job` and `enqueue`, the job stays
-  `queued` in Postgres and nothing picks it up. A sweeper re-enqueuing old `queued` jobs closes this (item 9).
+- **Retries after a timeout can bill twice** when the provider ignores `Idempotency-Key`, which the
+  brief's contract doesn't mention. That's accepted, so slow uploads don't all go to humans (section 2).
+- **A crash mid-call holds the media** (`provider_result_lost`) even when the call never actually left
+  the worker. Fail closed costs a human review, and nothing is published unchecked.
+- **A callback after `CALLBACK_TIMEOUT_SECONDS`** is stored but doesn't decide the media. A reviewer
+  sees the hold, and the stored scores are in `provider_results`.
 
 TODO: more as the remaining items land.
 

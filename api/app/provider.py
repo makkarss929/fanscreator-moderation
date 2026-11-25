@@ -1,7 +1,7 @@
 """Moderation provider adapters, selected by MODERATION_PROVIDER in .env.
 
 mock -> the metered test mock on port 8001 (the reviewers swap in their own).
-real -> added in a later commit.
+real -> self-hosted models for real files, this mock for test documents (provider_real.py).
 
 Every failure is raised as a specific ProviderError subclass so the handler can treat them differently
 (see handler_fixed.py for the retry rules):
@@ -107,9 +107,12 @@ class MockPaidProvider:
     def score(self, media_id: str, frames: list) -> dict:
         """Returns {"status": "scored", "frames": [...]} or {"status": "processing"} (result comes by callback)."""
         try:
+            # the same key on every call for this media item, including retries after a timeout: a
+            # provider that honours it returns the stored result instead of billing a second time
             response = self.client.post(
                 self.score_path,
                 json={"media_id": media_id, "frames": frames, "callback_url": self.callback_url},
+                headers={"Idempotency-Key": media_id},
             )
         except httpx.TimeoutException as exc:
             raise ProviderTimeout(str(exc) or "timed out") from exc
