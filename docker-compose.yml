@@ -41,6 +41,13 @@ services:
       redis: {condition: service_started}
       mock: {condition: service_started}
 
+  # Review queue page (React + TypeScript), served by nginx, which forwards /api/* to the API.
+  web:
+    build: ./web
+    ports: ["3000:80"]
+    depends_on:
+      api: {condition: service_started}
+
   worker:
     <<: *api
     ports: []
