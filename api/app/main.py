@@ -1,9 +1,9 @@
 import json
 
-from fastapi import Body, Depends, FastAPI, Header, HTTPException, Request
+from fastapi import Body, Depends, FastAPI, File, Form, Header, HTTPException, Request, UploadFile
 from fastapi.responses import JSONResponse
 
-from . import signing
+from . import realmedia, signing
 from .config import Settings
 from .log import event
 from .prompts import check_prompt
@@ -54,6 +54,29 @@ def create_app(store, provider, queue, settings: Settings) -> FastAPI:
         job_id = store.create_job(media["id"])
         queue.enqueue(job_id, user["workspace_id"])
         event("media_accepted", workspace=user["workspace_id"], media=media["id"], job=job_id)
+        return JSONResponse({"id": media["id"], "status": "pending"}, status_code=202)
+
+    @app.post("/media/upload")
+    async def upload_media(file: UploadFile = File(...), prompt: str | None = Form(None),
+                           user: dict = Depends(caller)):
+        """A real JPG, PNG or MP4 (multipart field "file"). With a "prompt" it is generated media."""
+        data = await file.read(settings.max_upload_bytes + 1)
+        if len(data) > settings.max_upload_bytes:
+            return JSONResponse({"reasons": ["file_too_large"]}, status_code=413)
+        kind = realmedia.sniff(data[:16])
+        if kind is None:
+            return JSONResponse({"reasons": ["unsupported_file_type"]}, status_code=415)
+        if fixed and prompt is not None:
+            reasons = check_prompt(prompt) if prompt.strip() else ["prompt_missing"]
+            if reasons:
+                event("prompt_refused", workspace=user["workspace_id"], user=user["id"], reasons=reasons)
+                return JSONResponse({"reasons": reasons}, status_code=422)
+        media = store.create_media(user["workspace_id"], realmedia.file_doc(data, file.filename or "", kind, prompt))
+        realmedia.save(settings.media_dir, media["id"], kind[1], data)
+        job_id = store.create_job(media["id"])
+        queue.enqueue(job_id, user["workspace_id"])
+        event("media_accepted", workspace=user["workspace_id"], media=media["id"], job=job_id,
+              file_type=kind[0], bytes=len(data))
         return JSONResponse({"id": media["id"], "status": "pending"}, status_code=202)
 
     @app.get("/media/{media_id}")

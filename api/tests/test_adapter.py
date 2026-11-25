@@ -35,8 +35,11 @@ def test_default_scoring_route_is_v1_score():
 @pytest.mark.parametrize("configured,expected", [("/moderate", "/moderate"), ("api/v2/classify", "/api/v2/classify")])
 def test_scoring_route_comes_from_provider_score_path(monkeypatch, configured, expected):
     monkeypatch.setenv("PROVIDER_SCORE_PATH", configured)
+    monkeypatch.setenv("MODERATION_PROVIDER", "mock")
     settings = Settings.from_env()
     assert build_provider(settings).score_path == expected
+    monkeypatch.setenv("MODERATION_PROVIDER", "real")          # real files to the models, test documents to the mock
+    assert build_provider(Settings.from_env()).paid.score_path == expected
     seen = []
     provider_answering(seen, settings.provider_score_path).score("m1", [frame()])
     assert seen == [expected]

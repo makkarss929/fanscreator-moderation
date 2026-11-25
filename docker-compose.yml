@@ -27,7 +27,9 @@ services:
     environment:
       DATABASE_URL: ${DATABASE_URL:-postgresql://moderation:moderation@db:5432/moderation}
       REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}
-      MODERATION_PROVIDER: ${MODERATION_PROVIDER:-mock}
+      MODERATION_PROVIDER: ${MODERATION_PROVIDER:-real}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      MEDIA_DIR: /data/media
       PROVIDER_URL: ${PROVIDER_URL:-http://mock:8001}
       PROVIDER_SCORE_PATH: ${PROVIDER_SCORE_PATH:-/v1/score}
       PROVIDER_TIMEOUT_SECONDS: ${PROVIDER_TIMEOUT_SECONDS:-5}
@@ -40,6 +42,7 @@ services:
       SAMPLES_DIR: /samples
     volumes:
       - ./samples:/samples:ro
+      - media:/data/media        # uploaded files and frames, shared by api and worker
     depends_on:
       db: {condition: service_healthy}
       redis: {condition: service_started}
@@ -57,3 +60,6 @@ services:
     ports: []
     command: ["python", "-m", "app.worker"]
     restart: unless-stopped
+
+volumes:
+  media:

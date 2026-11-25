@@ -18,6 +18,8 @@ click==8.5.1
     # via uvicorn
 fastapi==0.165.0
     # via -r api/requirements.in
+flatbuffers==25.12.19
+    # via onnxruntime
 h11==0.16.0
     # via
     #   httpcore
@@ -34,12 +36,25 @@ idna==3.20
     #   httpx
 iniconfig==2.3.1
     # via pytest
+numpy==2.5.5
+    # via
+    #   -r api/requirements.in
+    #   onnxruntime
+    #   opencv-python-headless
+onnxruntime==1.32.0
+    # via -r api/requirements.in
+opencv-python-headless==5.1.0.95
+    # via -r api/requirements.in
 opentelemetry-api==1.45.2
     # via fastapi
 packaging==26.4
-    # via pytest
+    # via
+    #   onnxruntime
+    #   pytest
 pluggy==1.7.0
     # via pytest
+protobuf==7.36.2
+    # via onnxruntime
 psycopg==3.3.9
     # via -r api/requirements.in
 psycopg-binary==3.3.9
@@ -56,6 +71,8 @@ pytest==9.2.0
     # via -r api/requirements.in
 python-dotenv==1.2.4
     # via uvicorn
+python-multipart==0.0.34
+    # via -r api/requirements.in
 pyyaml==6.0.4
     # via uvicorn
 redis==8.2.0

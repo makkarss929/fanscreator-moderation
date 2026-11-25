@@ -32,6 +32,9 @@ AGE_DELTA = 2            # ... and each estimated age within this
 
 CLEAR_SCORES = {label: 0.0 for label in LABELS}
 SIGNALS = ("skin_ratio", "face_count", "est_age", "phash", "motion", "ocr_text", "scene_change")
+# set on frames of real files: where the frame image is, and the NSFW model's probability (already
+# folded into skin_ratio). Neither should stop two frames of the same shot from sharing scores.
+REAL_FILE_KEYS = ("frame_file", "nsfw")
 
 
 @dataclass
@@ -115,7 +118,7 @@ def _same_faces(a: dict, b: dict) -> bool:
 
 def _extra(frame: dict) -> dict:
     """Anything on a frame besides the documented signals must match for frames to share scores."""
-    return {k: v for k, v in frame.items() if k not in SIGNALS}
+    return {k: v for k, v in frame.items() if k not in SIGNALS and k not in REAL_FILE_KEYS}
 
 
 def _near_duplicate(a: dict, b: dict) -> bool:

@@ -4,3 +4,7 @@ httpx
 psycopg[binary,pool]
 redis
 pytest
+numpy
+opencv-python-headless
+onnxruntime
+python-multipart

@@ -6,3 +6,5 @@ node_modules/
 dist/
 .venv/
 .DS_Store
+.models/
+evidence/real_files/person_football.jpg

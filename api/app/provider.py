@@ -139,7 +139,13 @@ def _retry_after(response: httpx.Response) -> float | None:
 
 
 def build_provider(settings):
+    """MODERATION_PROVIDER=mock: everything goes to the paid-API mock. =real: real files go to the
+    self-hosted models (+ OpenAI if OPENAI_API_KEY is set), test documents still go to the mock."""
+    paid = MockPaidProvider(settings.provider_url, settings.provider_timeout, settings.callback_url,
+                            settings.provider_score_path)
     if settings.moderation_provider == "mock":
-        return MockPaidProvider(settings.provider_url, settings.provider_timeout, settings.callback_url,
-                                settings.provider_score_path)
-    raise NotImplementedError("MODERATION_PROVIDER=real is added in a later commit")
+        return paid
+    if settings.moderation_provider == "real":
+        from .provider_real import build_real
+        return build_real(settings, paid)
+    raise ValueError(f"unknown MODERATION_PROVIDER {settings.moderation_provider!r}: use real or mock")

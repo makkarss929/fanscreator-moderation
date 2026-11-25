@@ -16,6 +16,7 @@ The prompt check (rule 4, symptom 3) and the review-queue error (symptom 5) are 
 import time
 from dataclasses import dataclass
 
+from . import realmedia, vision
 from .log import event
 from .provider import (ProviderMalformed, ProviderRateLimited, ProviderRejected, ProviderServerError,
                        ProviderTimeout, ProviderUnavailable)
@@ -29,10 +30,12 @@ class Policy:
     retry_backoff: float = 0.5
     max_backoff: float = 5.0
     lease_seconds: float = 60.0
+    media_dir: str = "/data/media"
 
     @classmethod
     def from_settings(cls, settings) -> "Policy":
-        return cls(settings.max_attempts, settings.retry_backoff, settings.max_backoff, settings.lease_seconds)
+        return cls(settings.max_attempts, settings.retry_backoff, settings.max_backoff, settings.lease_seconds,
+                   settings.media_dir)
 
 
 RETRY_KINDS = {ProviderTimeout: "timeout", ProviderUnavailable: "unreachable", ProviderRateLimited: "rate_limited",
@@ -55,6 +58,18 @@ def run_job(job_id: str, store, provider, policy: Policy = Policy()) -> str:
         store.finish_job(job_id, "done")
         event("job_skipped", why=f"media already {media['status']}", **ctx)
         return "skipped"
+
+    if realmedia.needs_preparing(media["doc"]):
+        # an uploaded file: decode at 1 fps and compute the frame signals, then screen it like any document
+        try:
+            doc = realmedia.prepare(media, policy.media_dir)
+        except (vision.UnreadableMedia, OSError) as exc:
+            event("file_unreadable", error=str(exc), **ctx)
+            return _hold_and_fail(store, job_id, media, ["file_unreadable"], ctx)
+        store.update_media_doc(media["id"], doc)
+        media = {**media, "doc": doc}
+        event("file_prepared", frames=len(doc["frames"]), faces=sum(f["face_count"] for f in doc["frames"]),
+              max_nsfw=max(f["nsfw"] for f in doc["frames"]), **ctx)
 
     saved = store.get_scores(media["id"])
     if saved is not None:

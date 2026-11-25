@@ -93,6 +93,10 @@ class MemoryStore:
         with self._lock:
             self.media[media_id].update(status=status, reasons=list(reasons))
 
+    def update_media_doc(self, media_id, doc):
+        with self._lock:
+            self.media[media_id]["doc"] = doc
+
     def decide_media(self, media_id, status, reasons) -> bool:
         with self._lock:
             media = self.media[media_id]
@@ -220,6 +224,10 @@ class PgStore:
     def set_media_status(self, media_id, status, reasons):
         from psycopg.types.json import Json
         self._run("UPDATE media SET status = %s, reasons = %s WHERE id = %s", (status, Json(list(reasons)), media_id))
+
+    def update_media_doc(self, media_id, doc):
+        from psycopg.types.json import Json
+        self._run("UPDATE media SET doc = %s WHERE id = %s", (Json(doc), media_id))
 
     def decide_media(self, media_id, status, reasons) -> bool:
         from psycopg.types.json import Json
