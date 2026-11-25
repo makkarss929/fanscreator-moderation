@@ -1,0 +1,59 @@
+# Worker SIGKILLed mid-job during a burst (scripts/worker_crash_demo.sh), 2026-11-25T18:04Z
+# run with JOB_LEASE_SECONDS=10 QUEUE_VISIBILITY_SECONDS=20 so the redelivery comes after 20 s, not 120 s
+# test frames have a face aged 19, so every item is held for review (expected)
+
+mock: slow, 1.5 s per call
+submitted 8 jobs for ws_unverified, then 2 for ws_verified
+SIGKILL the worker mid-job
+worker started again; waiting for the unacked job to be redelivered
+
+decisions:
+  ws_unverified afe1f0e4 held
+  ws_unverified 00e1a601 held
+  ws_unverified 57cade8b held
+  ws_unverified 90980341 held
+  ws_unverified 9f0e332f held
+  ws_unverified 5cc492b5 held
+  ws_unverified 8dc13e41 held
+  ws_unverified ffce2a62 held
+  ws_verified ca6f5eaf held
+  ws_verified 2b7c44e2 held
+
+mock /_stats: {"calls":{"afe1f0e43fc54bcd8f99f0b860004c8a":1,"00e1a601adab497094fdecce20e4fca8":2,"ca6f5eafb8a241e8bfc763e6607d49bc":1,"57cade8b70d446e19b20ea6894d144a4":1,"2b7c44e2fcf94a6f9db8119576e99d9c":1,"90980341008849d9bbbf013c1ebbe62b":1,"9f0e332f6c2147998329259fb5bba914":1,"5cc492b5e5bd41b59827c0f9425c488d":1,"8dc13e4183a248a88477aee8b1abbd0c":1,"ffce2a62345e4b9684674e055841640a":1}}   (jobs: 10)
+
+worker log (order of jobs taken, the crash, the redelivery):
+   {"event": "worker_started"}
+   {"event": "job_delivered", "workspace": "ws_unverified", "job": "a7abee77", "delivery": 1}
+   {"event": "job_started", "workspace": "ws_unverified", "job": "a7abee77", "attempt": 1, "after_crash": false}
+   {"event": "media_decided", "workspace": "ws_unverified", "job": "a7abee77", "attempt": 1, "status": "held"}
+   {"event": "job_delivered", "workspace": "ws_unverified", "job": "5b57a77d", "delivery": 1}
+   {"event": "job_started", "workspace": "ws_unverified", "job": "5b57a77d", "attempt": 1, "after_crash": false}
+   {"event": "worker_started"}
+   {"event": "job_delivered", "workspace": "ws_verified", "job": "e7f84a98", "delivery": 1}
+   {"event": "job_started", "workspace": "ws_verified", "job": "e7f84a98", "attempt": 1, "after_crash": false}
+   {"event": "media_decided", "workspace": "ws_verified", "job": "e7f84a98", "attempt": 1, "status": "held"}
+   {"event": "job_delivered", "workspace": "ws_unverified", "job": "676300f4", "delivery": 1}
+   {"event": "job_started", "workspace": "ws_unverified", "job": "676300f4", "attempt": 1, "after_crash": false}
+   {"event": "media_decided", "workspace": "ws_unverified", "job": "676300f4", "attempt": 1, "status": "held"}
+   {"event": "job_delivered", "workspace": "ws_verified", "job": "e361b5a8", "delivery": 1}
+   {"event": "job_started", "workspace": "ws_verified", "job": "e361b5a8", "attempt": 1, "after_crash": false}
+   {"event": "media_decided", "workspace": "ws_verified", "job": "e361b5a8", "attempt": 1, "status": "held"}
+   {"event": "job_delivered", "workspace": "ws_unverified", "job": "3e9f6b08", "delivery": 1}
+   {"event": "job_started", "workspace": "ws_unverified", "job": "3e9f6b08", "attempt": 1, "after_crash": false}
+   {"event": "media_decided", "workspace": "ws_unverified", "job": "3e9f6b08", "attempt": 1, "status": "held"}
+   {"event": "job_delivered", "workspace": "ws_unverified", "job": "f38f9f37", "delivery": 1}
+   {"event": "job_started", "workspace": "ws_unverified", "job": "f38f9f37", "attempt": 1, "after_crash": false}
+   {"event": "media_decided", "workspace": "ws_unverified", "job": "f38f9f37", "attempt": 1, "status": "held"}
+   {"event": "job_delivered", "workspace": "ws_unverified", "job": "a93fcab7", "delivery": 1}
+   {"event": "job_started", "workspace": "ws_unverified", "job": "a93fcab7", "attempt": 1, "after_crash": false}
+   {"event": "media_decided", "workspace": "ws_unverified", "job": "a93fcab7", "attempt": 1, "status": "held"}
+   {"event": "job_delivered", "workspace": "ws_unverified", "job": "0c7880f0", "delivery": 1}
+   {"event": "job_started", "workspace": "ws_unverified", "job": "0c7880f0", "attempt": 1, "after_crash": false}
+   {"event": "media_decided", "workspace": "ws_unverified", "job": "0c7880f0", "attempt": 1, "status": "held"}
+   {"event": "job_delivered", "workspace": "ws_unverified", "job": "700ca154", "delivery": 1}
+   {"event": "job_started", "workspace": "ws_unverified", "job": "700ca154", "attempt": 1, "after_crash": false}
+   {"event": "media_decided", "workspace": "ws_unverified", "job": "700ca154", "attempt": 1, "status": "held"}
+   {"event": "jobs_redelivered", "requeued": 1}
+   {"event": "job_delivered", "workspace": "ws_unverified", "job": "5b57a77d", "delivery": 2}
+   {"event": "job_started", "workspace": "ws_unverified", "job": "5b57a77d", "attempt": 2, "after_crash": true}
+   {"event": "media_decided", "workspace": "ws_unverified", "job": "5b57a77d", "attempt": 2, "status": "held"}

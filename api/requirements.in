@@ -8,3 +8,4 @@ numpy
 opencv-python-headless
 onnxruntime
 python-multipart
+fakeredis[lua]

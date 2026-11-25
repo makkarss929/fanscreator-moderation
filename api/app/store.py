@@ -3,6 +3,7 @@ tests run in milliseconds without a database; the same tests also run against Po
 
 What the fixed handler relies on:
   claim_job     atomic: only one runner gets a queued job, or a running job whose lease has expired
+  extend_lease  the worker's heartbeat keeps a long job's lease from expiring while it still runs
   save_scores   the first provider result for a media item wins; later ones are ignored
   decide_media  only changes media that is still pending, so a human decision is never overwritten
 """
@@ -128,6 +129,14 @@ class MemoryStore:
                 return None
             job.update(state="running", attempts=job["attempts"] + 1, lease_until=now + lease_seconds)
             return {"attempt": job["attempts"], "crashed": expired}
+
+    def extend_lease(self, job_id, lease_seconds) -> bool:
+        with self._lock:
+            job = self.jobs.get(job_id)
+            if not job or job["state"] != "running":
+                return False
+            job["lease_until"] = time.monotonic() + lease_seconds
+            return True
 
     def await_callback(self, job_id) -> bool:
         """running -> awaiting_callback, unless the callback already arrived and finished the job."""
@@ -255,6 +264,11 @@ class PgStore:
             "    (prev.state = 'running' AND COALESCE(jobs.lease_until, '-infinity') < now())) "
             "RETURNING jobs.attempts AS attempt, prev.state = 'running' AS crashed",
             (job_id, lease_seconds))
+
+    def extend_lease(self, job_id, lease_seconds) -> bool:
+        row = self._one("UPDATE jobs SET lease_until = now() + make_interval(secs => %s), updated_at = now() "
+                        "WHERE id = %s AND state = 'running' RETURNING id", (lease_seconds, job_id))
+        return row is not None
 
     def await_callback(self, job_id) -> bool:
         """running -> awaiting_callback, unless the callback already arrived and finished the job."""

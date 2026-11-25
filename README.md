@@ -2,7 +2,7 @@
 
 Status: **work in progress**. Done: the incident reproduced (`HANDLER=broken`) and fixed (default),
 the review queue page, the cheap local first pass, labelled samples, and a real provider for real
-image and video uploads. Still to come: queue reliability and fairness, the workload run, and Part 3.
+image and video uploads, and a reliable queue that is fair between workspaces. Still to come: the workload run and Part 3.
 
 ## Run
 
@@ -91,6 +91,44 @@ symptom. Full output: `evidence/01_broken_handler_tests.txt`.
 | The signed callback applies the scores once; a repeated callback is acknowledged and ignored, a malformed one gets `422`, an unsigned one `401`. A callback that arrives before the worker records the `202` does not get overwritten. | `handler_fixed.apply_callback` | rules 7, 8 |
 | `GET /review` returns `503` when the query fails, so a failure never looks like an empty queue. | `app/main.py` | symptom 5 |
 | Status changes are conditional (`decide_media` only changes pending media), so a late or repeated result never overwrites an earlier decision. | `store.decide_media` | rule 8 |
+
+### The job queue: no lost jobs, workspaces in turn (`api/app/taskqueue.py`)
+
+The old queue was a single Redis list read with `BRPOP`. A worker that died after popping a job lost
+it for good, and a burst of 200 uploads from one workspace made every other workspace wait behind it.
+
+| Key | Holds |
+|---|---|
+| `q:ws:<workspace>` | that workspace's waiting jobs, oldest first |
+| `q:ring` | workspaces with waiting jobs, in turn order, each listed once |
+| `q:processing` | jobs handed to a worker and not acked yet, each with a redelivery deadline |
+| `q:dead` | jobs handed out `MAX_DELIVERIES` (5) times without an ack, kept for a human |
+
+- **Workspaces take turns.** Each pop takes the workspace at the front of the ring, hands out one of
+  its jobs, and moves it to the back if it has more. With 200 jobs from `ws_big` and 2 from
+  `ws_small`, the order is big, small, big, small, then the rest of big.
+- **Acked after the handler.** A pop moves the job into `q:processing` in the same step. The worker
+  acks only after the handler (or `fail_closed`) finished. A job whose failure cannot even be
+  recorded (the database is down) is left unacked, so it comes back.
+- **Heartbeat.** While a job runs, the worker pushes back both its queue deadline and its database
+  lease every 15 s, so a long video is never given to a second worker.
+- **Redelivery.** If the worker dies, nothing pushes the deadline back. After `QUEUE_VISIBILITY_SECONDS`
+  (120 s, longer than the 60 s lease), any worker puts the job back at the front of its workspace's
+  list. The next claim succeeds because the lease has expired too, and is logged with `after_crash: true`.
+- **Atomic.** Every move between keys is one Lua script, so a crash between two Redis calls can
+  neither drop nor duplicate a job. An idle worker blocks on a wake-up list rather than polling.
+- **Upgrade.** Jobs still in the old single `jobs` list are moved over when a worker starts.
+
+**Worker killed mid-burst** (`scripts/worker_crash_demo.sh`, `evidence/05_worker_crash.txt`): 8 jobs
+were submitted for `ws_unverified`, then 2 for `ws_verified`, and the worker was killed with `SIGKILL`
+during the second job. After the restart, the `ws_verified` jobs were taken next, alternating with the
+backlog, rather than after it. The killed job was redelivered (`delivery: 2`, `after_crash: true`) and
+decided, and all 10 got a decision.
+
+The killed job was billed twice (`/_stats` shows 2 calls for it). The worker died while its provider
+call was in flight, before the result could be saved, so the provider finished and billed a call
+nobody received. Redelivery cannot avoid this. Only a provider that accepts an idempotency key can,
+and the brief's contract has none (see Remaining limits).
 
 Not done yet (next): re-screening media held during an outage once the provider recovers, holding
 media whose callback never arrives, and the case of a worker that dies after the provider scored but
@@ -283,7 +321,14 @@ The brief does not specify these. They are isolated so each is a one-place chang
   call may have been billed, but a broken response is usually transient.
 
 ## Remaining limits
-TODO
+
+- **A crash during a provider call can bill that call twice.** The redelivered job calls again because
+  the first result was never saved. The fix is an idempotency key in the request, for example the
+  media id, which the provider uses to return the stored result. That needs the provider's support.
+- **A job that never reached Redis.** If Redis fails between `create_job` and `enqueue`, the job stays
+  `queued` in Postgres and nothing picks it up. A sweeper re-enqueuing old `queued` jobs closes this (item 9).
+
+TODO: more as the remaining items land.
 
 ## Time spent
 TODO

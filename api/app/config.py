@@ -22,6 +22,7 @@ class Settings:
     retry_backoff: float = 0.5             # seconds, doubled after each failed call
     max_backoff: float = 5.0               # cap, also applied to a provider's Retry-After
     lease_seconds: float = 60.0            # a running job whose lease expired may be claimed again
+    visibility_seconds: float = 120.0      # an unacked job is redelivered after this; keep it above the lease
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -42,4 +43,5 @@ class Settings:
             retry_backoff=float(e("PROVIDER_RETRY_BACKOFF_SECONDS", cls.retry_backoff)),
             max_backoff=float(e("PROVIDER_MAX_BACKOFF_SECONDS", cls.max_backoff)),
             lease_seconds=float(e("JOB_LEASE_SECONDS", cls.lease_seconds)),
+            visibility_seconds=float(e("QUEUE_VISIBILITY_SECONDS", cls.visibility_seconds)),
         )

@@ -1,5 +1,12 @@
-"""Pops job ids from Redis and runs the screening handler. Run with: python -m app.worker"""
+"""Takes jobs from Redis, workspaces in turn, and runs the screening handler. Run with: python -m app.worker
+
+A job is acked only after the handler (or fail_closed) is done with it. While it runs, a heartbeat
+pushes back both the queue's redelivery deadline and the job's lease, so a long video is not handed
+to a second worker. If this process dies, neither is pushed back: the queue redelivers the job and
+the next worker's claim succeeds because the lease has expired.
+"""
 import functools
+import threading
 import time
 
 from .config import Settings
@@ -35,28 +42,67 @@ def fail_closed(job_id: str, store, exc: Exception) -> None:
           held=bool(media and media["status"] == "pending"), error=str(exc))
 
 
-def main() -> None:
-    settings = Settings.from_env()
-    store = PgStore(settings.database_url)
-    store.init_schema()
-    queue, provider, run_job = RedisQueue(settings.redis_url), build_provider(settings), load_handler(settings.handler, settings)
-    event("worker_started", handler=settings.handler)
-    while True:
-        try:
-            job_id = queue.pop()
-        except Exception as exc:   # Redis restarting or unreachable: log, back off, keep the worker alive
-            event("queue_pop_failed", error=str(exc))
-            time.sleep(1)
-            continue
-        if job_id is None:
-            continue
+HEARTBEAT_SECONDS = 15
+
+
+def process(delivery, store, provider, run_job, lease_seconds: float, heartbeat: float = HEARTBEAT_SECONDS) -> bool:
+    """Run one delivered job and ack it. Returns False when it was left unacked for redelivery."""
+    job_id = delivery.job_id
+    event("job_delivered", job=job_id, workspace=delivery.workspace_id, delivery=delivery.deliveries)
+    done = threading.Event()
+
+    def beat():
+        while not done.wait(heartbeat):
+            try:
+                delivery.queue.extend(delivery.workspace_id, job_id)
+                store.extend_lease(job_id, lease_seconds)
+            except Exception as exc:     # a missed beat only risks a harmless redelivery
+                event("heartbeat_failed", job=job_id, error=str(exc))
+
+    beater = threading.Thread(target=beat, daemon=True)
+    beater.start()
+    try:
         try:
             run_job(job_id, store, provider)
         except Exception as exc:
             try:
                 fail_closed(job_id, store, exc)
-            except Exception as inner:   # e.g. the database is down too; keep the worker alive
+            except Exception as inner:   # e.g. the database is down too: leave it unacked, it comes back
                 event("fail_closed_failed", job=job_id, error=str(inner))
+                return False
+    finally:
+        done.set()
+    delivery.ack()
+    return True
+
+
+def _workspace_of(store, job_id):
+    job = store.get_job(job_id)
+    media = store.get_media(job["media_id"]) if job else None
+    return media["workspace_id"] if media else None
+
+
+def main() -> None:
+    settings = Settings.from_env()
+    store = PgStore(settings.database_url)
+    store.init_schema()
+    queue, provider, run_job = RedisQueue(settings.redis_url, visibility_seconds=settings.visibility_seconds), build_provider(settings), load_handler(settings.handler, settings)
+    event("worker_started", handler=settings.handler)
+    moved = queue.migrate_legacy(lambda job_id: _workspace_of(store, job_id))
+    if moved:
+        event("legacy_jobs_moved", jobs=moved)
+    while True:
+        try:
+            requeued, dead = queue.requeue_expired()
+            if requeued or dead:
+                event("jobs_redelivered", requeued=requeued, dead_lettered=dead)
+            delivery = queue.pop()
+        except Exception as exc:   # Redis restarting or unreachable: log, back off, keep the worker alive
+            event("queue_pop_failed", error=str(exc))
+            time.sleep(1)
+            continue
+        if delivery is not None:
+            process(delivery, store, provider, run_job, settings.lease_seconds)
 
 
 if __name__ == "__main__":

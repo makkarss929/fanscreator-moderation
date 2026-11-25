@@ -36,6 +36,8 @@ services:
       PROVIDER_CALLBACK_URL: ${PROVIDER_CALLBACK_URL:-http://api:8000/provider/callback}
       PROVIDER_WEBHOOK_SECRET: ${PROVIDER_WEBHOOK_SECRET:-dev-secret-change-me}
       HANDLER: ${HANDLER:-fixed}
+      JOB_LEASE_SECONDS: ${JOB_LEASE_SECONDS:-60}
+      QUEUE_VISIBILITY_SECONDS: ${QUEUE_VISIBILITY_SECONDS:-120}   # unacked jobs come back after this
       # Used only by the test suite when it runs inside compose
       STORE: pg
       MOCK_URL: http://mock:8001
