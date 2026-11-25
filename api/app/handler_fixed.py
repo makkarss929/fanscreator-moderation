@@ -10,7 +10,7 @@
                loses nothing: the redelivered job decides from the stored result
   async        a 202 waits for the signed callback, which applies the scores once      (rules 7, 8)
 
-The prompt check (rule 4, symptom 3) is in main.py.
+The prompt check (rule 4, symptom 3) and the review-queue error (symptom 5) are in main.py.
 """
 import time
 from dataclasses import dataclass

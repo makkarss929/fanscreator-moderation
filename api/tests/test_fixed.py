@@ -11,8 +11,9 @@ from app import handler_fixed
 from app.config import Settings
 from app.main import create_app
 from app.provider import ProviderRejected, ProviderServerError
+from app.store import MemoryStore
 
-from .conftest import as_user
+from .conftest import RecordingQueue, as_user
 from .docs import clean_image, frame, video
 
 SECRET = Settings().webhook_secret
@@ -253,6 +254,22 @@ def test_6_malformed_callback_is_rejected_and_changes_nothing(app_client, queue,
     assert signed_post(app_client, {"media_id": media_id, "frames": [{"index": 0}]}).status_code == 422
     assert media_of(app_client, "member_v", "ws_verified", media_id)["status"] == "pending"
     assert store.get_scores(media_id) is None
+
+
+# ---- 7. review queue errors -------------------------------------------------------------------
+
+def test_7_empty_review_queue_is_200_with_an_empty_list(provider):
+    client = TestClient(create_app(MemoryStore(), provider, RecordingQueue(), Settings(handler="fixed")))
+    response = client.get("/review", headers=as_user("admin_u", "ws_unverified"))
+    assert response.status_code == 200 and response.json() == []
+
+
+def test_7_failed_review_query_is_503(app_client, store, monkeypatch):
+    def database_is_down(workspace_id):
+        raise RuntimeError("connection refused")
+    monkeypatch.setattr(store, "list_held", database_is_down)
+    response = app_client.get("/review", headers=as_user("admin_v", "ws_verified"))
+    assert response.status_code == 503 and "error" in response.json()
 
 
 # ---- required by the brief --------------------------------------------------------------------

@@ -66,9 +66,11 @@ def create_app(store, provider, queue, settings: Settings) -> FastAPI:
         try:
             return [public(m) for m in store.list_held(user["workspace_id"])]
         except Exception as exc:
-            # BUG 5 (broken handler): a failure looks exactly like "nothing to review"
             event("review_queue_failed", workspace=user["workspace_id"], error=str(exc))
-            return []
+            if fixed:
+                # a failure must never look like "nothing to review"
+                return JSONResponse({"error": "review queue unavailable, try again"}, status_code=503)
+            return []   # BUG 5 (broken handler): a failure looks exactly like an empty queue
 
     def review_decision(media_id: str, user: dict, status: str, note: str):
         media = own_media(media_id, user)
