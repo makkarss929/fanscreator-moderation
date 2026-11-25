@@ -1,10 +1,9 @@
-import hashlib
-import hmac
 import json
 
 from fastapi import Body, Depends, FastAPI, Header, HTTPException, Request
 from fastapi.responses import JSONResponse
 
+from . import signing
 from .config import Settings
 from .log import event
 from .prompts import check_prompt
@@ -91,8 +90,7 @@ def create_app(store, provider, queue, settings: Settings) -> FastAPI:
     @app.post("/provider/callback")
     async def provider_callback(request: Request, x_signature: str = Header(default="")):
         raw = await request.body()
-        expected = hmac.new(settings.webhook_secret.encode(), raw, hashlib.sha256).hexdigest()
-        if not hmac.compare_digest(expected, x_signature):
+        if not signing.verify(settings.webhook_secret, raw, x_signature):
             event("callback_rejected", why="invalid signature")
             raise HTTPException(401, "invalid signature")
         if not fixed:

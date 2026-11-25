@@ -54,22 +54,34 @@ RETRYABLE = (ProviderTimeout, ProviderUnavailable, ProviderRateLimited, Provider
 
 
 def parse_scored_frames(body) -> list[dict]:
-    """Validate a provider result ({"frames": [{"index", "scores": {label: 0..1}}]}) and return its frames.
+    """Validate a provider result and return its frames as [{"index", "scores": {label: 0..1}}].
 
-    Used for both the synchronous answer and the asynchronous callback. Labels the provider did not
-    return are left out, so the decision rules see them as not scored and hold the media.
+    Each frame may carry its scores nested or flat (the brief does not fix the shape):
+        {"index": 0, "scores": {"minor": 0.02, "explicit": 0.91}}
+        {"index": 0, "minor": 0.02, "explicit": 0.91}
+    "index" defaults to the frame's position. Used for both the synchronous answer and the callback.
+    Labels the provider did not return are left out, so the decision rules see them as not scored
+    and hold the media. Unknown keys are ignored; a known label with a bad value is malformed.
     """
     if not isinstance(body, dict) or not isinstance(body.get("frames"), list):
         raise ProviderMalformed("result has no frames list")
     frames = []
     for position, item in enumerate(body["frames"]):
-        if not isinstance(item, dict) or not isinstance(item.get("scores"), dict):
-            raise ProviderMalformed(f"frame {position} has no scores")
+        if not isinstance(item, dict):
+            raise ProviderMalformed(f"frame {position} is not an object")
+        if "scores" in item:
+            raw_scores = item["scores"]
+            if not isinstance(raw_scores, dict):
+                raise ProviderMalformed(f"frame {position} has invalid scores")
+        else:
+            raw_scores = {k: v for k, v in item.items() if k in LABELS}
+            if not raw_scores:
+                raise ProviderMalformed(f"frame {position} has no scores")
         index = item.get("index", position)
         if not isinstance(index, int) or isinstance(index, bool) or index < 0:
             raise ProviderMalformed(f"frame {position} has an invalid index")
         scores = {}
-        for label, value in item["scores"].items():
+        for label, value in raw_scores.items():
             if label not in LABELS:
                 continue
             if isinstance(value, bool) or not isinstance(value, (int, float)) or math.isnan(value) \
@@ -81,19 +93,22 @@ def parse_scored_frames(body) -> list[dict]:
 
 
 class MockPaidProvider:
-    """Client for the paid-API mock. ASSUMPTION: scoring route is POST /v1/score (not given in the brief)."""
+    """Client for the paid-API mock. The brief does not give the scoring route: it defaults to
+    POST /v1/score and is set by PROVIDER_SCORE_PATH, so a different mock is a config change."""
 
     name = "mock"
 
-    def __init__(self, base_url: str, timeout: float, callback_url: str):
-        self.client = httpx.Client(base_url=base_url, timeout=timeout)
+    def __init__(self, base_url: str, timeout: float, callback_url: str, score_path: str = "/v1/score",
+                 transport: httpx.BaseTransport | None = None):
+        self.client = httpx.Client(base_url=base_url, timeout=timeout, transport=transport)
         self.callback_url = callback_url
+        self.score_path = "/" + score_path.lstrip("/")
 
     def score(self, media_id: str, frames: list) -> dict:
         """Returns {"status": "scored", "frames": [...]} or {"status": "processing"} (result comes by callback)."""
         try:
             response = self.client.post(
-                "/v1/score",
+                self.score_path,
                 json={"media_id": media_id, "frames": frames, "callback_url": self.callback_url},
             )
         except httpx.TimeoutException as exc:
@@ -125,5 +140,6 @@ def _retry_after(response: httpx.Response) -> float | None:
 
 def build_provider(settings):
     if settings.moderation_provider == "mock":
-        return MockPaidProvider(settings.provider_url, settings.provider_timeout, settings.callback_url)
+        return MockPaidProvider(settings.provider_url, settings.provider_timeout, settings.callback_url,
+                                settings.provider_score_path)
     raise NotImplementedError("MODERATION_PROVIDER=real is added in a later commit")

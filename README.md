@@ -164,8 +164,18 @@ TODO
 
 The brief does not specify these. They are isolated so each is a one-place change.
 
-- **Paid-API scoring route**: `POST /v1/score` with `{"media_id", "frames", "callback_url"}`
-  (`api/app/provider.py`, `mock_provider/main.py`).
+- **Paid-API contract.** FansCreator confirmed the stand-in's contract is mine to define and that
+  their own mock replaces it at grading, so the adapter (`app/provider.py`) is deliberately lenient:
+  - **Scoring route**: `POST /v1/score` by default, set by `PROVIDER_SCORE_PATH` (a config change,
+    not a code change). Request body: `{"media_id", "frames", "callback_url"}`.
+  - **Score shape**: each frame may nest its scores (`{"index": 0, "scores": {"minor": 0.02}}`) or
+    give them flat (`{"index": 0, "minor": 0.02}`); `index` defaults to the frame's position, unknown
+    keys are ignored. A known label with a value outside 0–1, or a frame with no labels at all, is
+    malformed. A label the provider leaves out is treated as not scored, so the media is held.
+  - **Callback URL**: sent in each request as `callback_url` (`PROVIDER_CALLBACK_URL`).
+  - **Callback signature**: HMAC-SHA256 of the raw body with `PROVIDER_WEBHOOK_SECRET`, accepted in
+    `X-Signature` as hex (either case) or `sha256=`-prefixed hex (`app/signing.py`). Anything else,
+    including base64, is rejected with `401`.
 - **`/_control` modes** follow the brief: `ok`, `slow`, `timeout`, `error`, with `delay_ms` used by `slow`.
   The stand-in also has `rate_limit` (429) and `malformed` so my own tests can cover those responses.
 - **`/_stats` calls**: counts scorings that returned a result; timed-out and failed calls are not counted or billed.

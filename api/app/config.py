@@ -8,6 +8,7 @@ class Settings:
     redis_url: str = "redis://redis:6379/0"
     moderation_provider: str = "mock"      # mock | real (real is added in a later commit)
     provider_url: str = "http://mock:8001"
+    provider_score_path: str = "/v1/score"   # not given in the brief: our assumption, configurable
     provider_timeout: float = 5.0
     callback_url: str = "http://api:8000/provider/callback"
     webhook_secret: str = "dev-secret-change-me"
@@ -27,6 +28,7 @@ class Settings:
             redis_url=e("REDIS_URL", cls.redis_url),
             moderation_provider=e("MODERATION_PROVIDER", cls.moderation_provider),
             provider_url=e("PROVIDER_URL", cls.provider_url),
+            provider_score_path=e("PROVIDER_SCORE_PATH", cls.provider_score_path),
             provider_timeout=float(e("PROVIDER_TIMEOUT_SECONDS", cls.provider_timeout)),
             callback_url=e("PROVIDER_CALLBACK_URL", cls.callback_url),
             webhook_secret=e("PROVIDER_WEBHOOK_SECRET", cls.webhook_secret),
