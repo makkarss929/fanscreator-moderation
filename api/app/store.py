@@ -1,5 +1,11 @@
 """Storage. PgStore is what runs in docker compose. MemoryStore lets the rule and handler
-tests run in milliseconds without a database; the same tests also run against Postgres (STORE=pg)."""
+tests run in milliseconds without a database; the same tests also run against Postgres (STORE=pg).
+
+What the fixed handler relies on:
+  claim_job     atomic: only one runner gets a queued job, or a running job whose lease has expired
+  save_scores   the first provider result for a media item wins; later ones are ignored
+  decide_media  only changes media that is still pending, so a human decision is never overwritten
+"""
 import os
 import threading
 import time
@@ -38,6 +44,11 @@ CREATE TABLE IF NOT EXISTS jobs (
     updated_at timestamptz NOT NULL DEFAULT now()
 );
 ALTER TABLE jobs ADD COLUMN IF NOT EXISTS lease_until timestamptz;
+CREATE TABLE IF NOT EXISTS provider_results (
+    media_id text PRIMARY KEY REFERENCES media(id),
+    frames jsonb NOT NULL,
+    created_at timestamptz NOT NULL DEFAULT now()
+);
 CREATE INDEX IF NOT EXISTS media_held_idx ON media (workspace_id) WHERE status = 'held';
 """
 
@@ -51,7 +62,7 @@ class MemoryStore:
         self._lock = threading.Lock()
         self.workspaces = dict(SEED_WORKSPACES)
         self.users = {u: {"id": u, "workspace_id": w, "role": r} for u, w, r in SEED_USERS}
-        self.media, self.jobs = {}, {}
+        self.media, self.jobs, self.results = {}, {}, {}
 
     def init_schema(self):
         pass
@@ -85,6 +96,18 @@ class MemoryStore:
                 return False
             media.update(status=status, reasons=list(reasons))
             return True
+
+    def save_scores(self, media_id, frames) -> bool:
+        with self._lock:
+            if media_id in self.results:
+                return False
+            self.results[media_id] = [dict(f) for f in frames]
+            return True
+
+    def get_scores(self, media_id):
+        with self._lock:
+            frames = self.results.get(media_id)
+            return [dict(f) for f in frames] if frames is not None else None
 
     def claim_job(self, job_id, lease_seconds):
         now = time.monotonic()
@@ -185,6 +208,16 @@ class PgStore:
         row = self._one("UPDATE media SET status = %s, reasons = %s WHERE id = %s AND status = 'pending' "
                         "RETURNING id", (status, Json(list(reasons)), media_id))
         return row is not None
+
+    def save_scores(self, media_id, frames) -> bool:
+        from psycopg.types.json import Json
+        row = self._one("INSERT INTO provider_results (media_id, frames) VALUES (%s, %s) "
+                        "ON CONFLICT (media_id) DO NOTHING RETURNING media_id", (media_id, Json(list(frames))))
+        return row is not None
+
+    def get_scores(self, media_id):
+        row = self._one("SELECT frames FROM provider_results WHERE media_id = %s", (media_id,))
+        return row["frames"] if row else None
 
     def claim_job(self, job_id, lease_seconds):
         # FOR UPDATE makes a concurrent claim wait, then see the row as running and get nothing

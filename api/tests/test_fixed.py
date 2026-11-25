@@ -115,6 +115,30 @@ def test_3_a_running_job_is_claimable_again_only_after_its_lease_expires(store):
     assert again == {"attempt": 2, "crashed": True}
 
 
+# ---- 4. save before deciding ------------------------------------------------------------------
+
+class WorkerDied(BaseException):
+    """BaseException so nothing in the handler catches it, like a killed process."""
+
+
+def test_4_a_crash_after_saving_the_result_reuses_it_without_paying_again(
+        app_client, queue, store, provider, mock, monkeypatch):
+    media_id, job_id = submit(app_client, queue, "member_u", "ws_unverified", clean_image())
+
+    def die(*args):
+        raise WorkerDied()
+    monkeypatch.setattr(store, "decide_media", die)
+    with pytest.raises(WorkerDied):
+        handler(lease_seconds=0)(job_id, store, provider)
+    monkeypatch.undo()
+    assert store.get_scores(media_id) is not None
+    assert media_of(app_client, "member_u", "ws_unverified", media_id)["status"] == "pending"
+
+    assert handler()(job_id, store, provider) == "done"                # the redelivered job
+    assert media_of(app_client, "member_u", "ws_unverified", media_id)["status"] == "published"
+    assert mock.get("/_stats").json()["calls"] == {media_id: 1}
+
+
 # ---- required by the brief --------------------------------------------------------------------
 
 def test_score_that_should_be_held_and_only_an_admin_can_approve_it(app_client, queue, store, provider, mock):

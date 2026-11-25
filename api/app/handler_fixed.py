@@ -1,8 +1,11 @@
 """The fixed screening handler (HANDLER=fixed). Each step maps to a rule in the brief or a symptom:
 
   claim        one runner per job; a redelivery while the first attempt runs is skipped (rule 8, symptom 4)
+  reuse        a provider result already saved is decided from, never paid for again    (rule 8)
   every frame  all frames go to the provider, not just the first 8                      (rule 9, symptom 2)
   fail closed  no usable answer from the provider means held, never published    (rule 5, symptom 1)
+  save first   the provider result is stored before deciding, so a crash after scoring
+               loses nothing: the redelivered job decides from the stored result
 
 The prompt check (rule 4, symptom 3) is in main.py.
 """
@@ -39,6 +42,13 @@ def run_job(job_id: str, store, provider, policy: Policy = Policy()) -> str:
         event("job_skipped", why=f"media already {media['status']}", **ctx)
         return "skipped"
 
+    saved = store.get_scores(media["id"])
+    if saved is not None:
+        event("provider_result_reused", **ctx)
+        apply_scores(media, saved, store, ctx)
+        store.finish_job(job_id, "done")
+        return "done"
+
     frames = media["doc"]["frames"]
     try:
         result = provider.score(media["id"], frames)
@@ -50,7 +60,9 @@ def run_job(job_id: str, store, provider, policy: Policy = Policy()) -> str:
         event("awaiting_callback", frames=len(frames), **ctx)
         return "callback"
 
-    apply_scores(media, result["frames"], store, ctx)
+    if store.save_scores(media["id"], result["frames"]):
+        event("provider_scored", frames=len(result["frames"]), **ctx)
+    apply_scores(media, store.get_scores(media["id"]), store, ctx)
     store.finish_job(job_id, "done")
     return "done"
 
