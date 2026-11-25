@@ -1,5 +1,6 @@
 import hashlib
 import hmac
+import json
 
 from fastapi import Body, Depends, FastAPI, Header, HTTPException, Request
 from fastapi.responses import JSONResponse
@@ -90,10 +91,18 @@ def create_app(store, provider, queue, settings: Settings) -> FastAPI:
         raw = await request.body()
         expected = hmac.new(settings.webhook_secret.encode(), raw, hashlib.sha256).hexdigest()
         if not hmac.compare_digest(expected, x_signature):
+            event("callback_rejected", why="invalid signature")
             raise HTTPException(401, "invalid signature")
-        # TODO (next commit): apply the scores to the media. The broken handler never sends
-        # more than 8 frames, so it never receives an asynchronous result.
-        return {"ok": True}
+        if not fixed:
+            return {"ok": True}   # the broken handler never sends more than 8 frames, so never gets one
+        from .handler_fixed import apply_callback
+        from .provider import parse_scored_frames
+        try:
+            payload = json.loads(raw)
+        except ValueError:
+            return JSONResponse({"error": "invalid JSON"}, status_code=422)
+        status_code, body = apply_callback(payload, store, parse_scored_frames)
+        return JSONResponse(body, status_code=status_code)
 
     return app
 

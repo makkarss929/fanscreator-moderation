@@ -38,18 +38,22 @@ CREATE TABLE IF NOT EXISTS media (
 CREATE TABLE IF NOT EXISTS jobs (
     id text PRIMARY KEY,
     media_id text NOT NULL REFERENCES media(id),
-    state text NOT NULL DEFAULT 'queued' CHECK (state IN ('queued', 'running', 'done', 'failed')),
+    state text NOT NULL DEFAULT 'queued',
     attempts integer NOT NULL DEFAULT 0,
     created_at timestamptz NOT NULL DEFAULT now(),
     updated_at timestamptz NOT NULL DEFAULT now()
 );
 ALTER TABLE jobs ADD COLUMN IF NOT EXISTS lease_until timestamptz;
+ALTER TABLE jobs DROP CONSTRAINT IF EXISTS jobs_state_check;
+ALTER TABLE jobs ADD CONSTRAINT jobs_state_check
+    CHECK (state IN ('queued', 'running', 'done', 'failed', 'awaiting_callback'));
 CREATE TABLE IF NOT EXISTS provider_results (
     media_id text PRIMARY KEY REFERENCES media(id),
     frames jsonb NOT NULL,
     created_at timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS media_held_idx ON media (workspace_id) WHERE status = 'held';
+CREATE INDEX IF NOT EXISTS jobs_media_idx ON jobs (media_id);
 """
 
 
@@ -120,6 +124,20 @@ class MemoryStore:
                 return None
             job.update(state="running", attempts=job["attempts"] + 1, lease_until=now + lease_seconds)
             return {"attempt": job["attempts"], "crashed": expired}
+
+    def await_callback(self, job_id) -> bool:
+        """running -> awaiting_callback, unless the callback already arrived and finished the job."""
+        with self._lock:
+            job = self.jobs[job_id]
+            if job["state"] != "running":
+                return False
+            job["state"] = "awaiting_callback"
+            return True
+
+    def job_for_media(self, media_id):
+        with self._lock:
+            jobs = [j for j in self.jobs.values() if j["media_id"] == media_id]
+            return dict(jobs[-1]) if jobs else None
 
     def list_held(self, workspace_id):
         with self._lock:
@@ -229,6 +247,16 @@ class PgStore:
             "    (prev.state = 'running' AND COALESCE(jobs.lease_until, '-infinity') < now())) "
             "RETURNING jobs.attempts AS attempt, prev.state = 'running' AS crashed",
             (job_id, lease_seconds))
+
+    def await_callback(self, job_id) -> bool:
+        """running -> awaiting_callback, unless the callback already arrived and finished the job."""
+        row = self._one("UPDATE jobs SET state = 'awaiting_callback', updated_at = now() "
+                        "WHERE id = %s AND state = 'running' RETURNING id", (job_id,))
+        return row is not None
+
+    def job_for_media(self, media_id):
+        return self._one("SELECT id, media_id, state, attempts FROM jobs WHERE media_id = %s "
+                         "ORDER BY created_at DESC LIMIT 1", (media_id,))
 
     def list_held(self, workspace_id):
         with self.pool.connection() as conn:

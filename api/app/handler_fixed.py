@@ -8,6 +8,7 @@
   fail closed  no decision after the last attempt means held, never published          (rule 5, symptom 1)
   save first   the provider result is stored before deciding, so a crash after scoring
                loses nothing: the redelivered job decides from the stored result
+  async        a 202 waits for the signed callback, which applies the scores once      (rules 7, 8)
 
 The prompt check (rule 4, symptom 3) is in main.py.
 """
@@ -78,7 +79,9 @@ def run_job(job_id: str, store, provider, policy: Policy = Policy()) -> str:
             time.sleep(_backoff(policy, call, exc))
 
     if result["status"] == "processing":
-        event("awaiting_callback", frames=len(frames), **ctx)
+        # the provider may post the callback before this line runs; then the job is already done
+        if store.await_callback(job_id):
+            event("awaiting_callback", frames=len(frames), **ctx)
         return "callback"
 
     if store.save_scores(media["id"], result["frames"]):
@@ -102,6 +105,31 @@ def apply_scores(media: dict, scored_frames: list[dict], store, ctx: dict) -> st
         return status
     event("decision_not_applied", why="media no longer pending", wanted=status, **ctx)
     return None
+
+
+def apply_callback(payload, store, parse) -> tuple[int, dict]:
+    """Apply a verified provider callback. Returns (http status, body). Safe to receive more than once:
+    the first result saved for a media item wins and later ones are ignored."""
+    media_id = payload.get("media_id") if isinstance(payload, dict) else None
+    media = store.get_media(media_id) if isinstance(media_id, str) else None
+    if media is None:
+        event("callback_ignored", why="unknown media", media=media_id)
+        return 200, {"ok": True, "applied": False}
+    job = store.job_for_media(media_id)
+    ctx = {"workspace": media["workspace_id"], "media": media_id, "job": job and job["id"], "attempt": "callback"}
+    try:
+        frames = parse(payload)
+    except ProviderMalformed as exc:
+        event("callback_malformed", error=str(exc), **ctx)
+        return 422, {"error": "malformed result"}
+    if not store.save_scores(media_id, frames):
+        event("callback_duplicate", **ctx)
+        return 200, {"ok": True, "applied": False}
+    event("provider_scored", frames=len(frames), via="callback", **ctx)
+    apply_scores(media, frames, store, ctx)
+    if job:
+        store.finish_job(job["id"], "done")
+    return 200, {"ok": True, "applied": True}
 
 
 def _hold_and_fail(store, job_id, media, reasons, ctx) -> str:

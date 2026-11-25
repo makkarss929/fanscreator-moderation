@@ -1,5 +1,8 @@
 """The fixed handler, item by item. These always run the fixed code, whatever HANDLER is set to."""
 import functools
+import hashlib
+import hmac
+import json
 
 import pytest
 from fastapi.testclient import TestClient
@@ -12,6 +15,7 @@ from app.provider import ProviderRejected, ProviderServerError
 from .conftest import as_user
 from .docs import clean_image, frame, video
 
+SECRET = Settings().webhook_secret
 SAFE = {"minor": 0.01, "sexual_violence": 0.01, "bestiality": 0.01, "self_harm": 0.01,
         "real_person": 0.01, "explicit": 0.01}
 
@@ -34,6 +38,13 @@ def submit(client, queue, user, workspace, doc):
 
 def media_of(client, user, workspace, media_id):
     return client.get(f"/media/{media_id}", headers=as_user(user, workspace)).json()
+
+
+def signed_post(client, payload, secret=SECRET):
+    raw = json.dumps(payload).encode()
+    signature = hmac.new(secret.encode(), raw, hashlib.sha256).hexdigest()
+    return client.post("/provider/callback", content=raw,
+                       headers={"Content-Type": "application/json", "X-Signature": signature})
 
 
 def scored(count, overrides=None):
@@ -187,6 +198,61 @@ def test_5_a_rejected_request_is_not_retried(app_client, queue, store, provider)
     assert handler(max_attempts=3)(job_id, store, counting) == "held"
     assert counting.calls == 1
     assert media_of(app_client, "member_v", "ws_verified", media_id)["reasons"] == ["provider_rejected"]
+
+
+# ---- 6. callback applied once -----------------------------------------------------------------
+
+def long_video(count=40):
+    return video([frame() for _ in range(count)])
+
+
+def test_6_long_video_is_decided_by_the_signed_callback_exactly_once(app_client, queue, store, provider, mock):
+    media_id, job_id = submit(app_client, queue, "member_u", "ws_unverified", long_video())
+    assert handler()(job_id, store, provider) == "callback"
+    assert media_of(app_client, "member_u", "ws_unverified", media_id)["status"] == "pending"
+    assert store.get_job(job_id)["state"] == "awaiting_callback"
+
+    first = signed_post(app_client, {"media_id": media_id, "frames": scored(40, {39: {"explicit": 0.95}})})
+    assert first.status_code == 200 and first.json()["applied"] is True
+    assert media_of(app_client, "member_u", "ws_unverified", media_id)["status"] == "blocked"
+    assert store.get_job(job_id)["state"] == "done"
+
+    repeat = signed_post(app_client, {"media_id": media_id, "frames": scored(40)})   # redelivered, different body
+    assert repeat.status_code == 200 and repeat.json()["applied"] is False
+    assert media_of(app_client, "member_u", "ws_unverified", media_id)["status"] == "blocked"
+    assert mock.get("/_stats").json()["calls"] == {media_id: 1}
+
+
+def test_6_a_callback_that_arrives_before_the_worker_finishes_is_not_overwritten(
+        app_client, queue, store, provider, mock, monkeypatch):
+    media_id, job_id = submit(app_client, queue, "member_v", "ws_verified", long_video())
+    real_score = provider.score
+
+    def score_then_callback_wins(mid, frames):
+        result = real_score(mid, frames)                      # 202: the result will come by callback
+        signed_post(app_client, {"media_id": mid, "frames": scored(40)})
+        return result
+    monkeypatch.setattr(provider, "score", score_then_callback_wins)
+    assert handler()(job_id, store, provider) == "callback"
+    assert store.get_job(job_id)["state"] == "done"
+    assert media_of(app_client, "member_v", "ws_verified", media_id)["status"] == "published"
+
+
+def test_6_callback_without_a_valid_signature_is_rejected(app_client, queue, store, provider, mock):
+    media_id, job_id = submit(app_client, queue, "member_u", "ws_unverified", long_video())
+    handler()(job_id, store, provider)
+    payload = {"media_id": media_id, "frames": scored(40)}
+    assert app_client.post("/provider/callback", json=payload).status_code == 401
+    assert signed_post(app_client, payload, secret="wrong-secret").status_code == 401
+    assert media_of(app_client, "member_u", "ws_unverified", media_id)["status"] == "pending"
+
+
+def test_6_malformed_callback_is_rejected_and_changes_nothing(app_client, queue, store, provider, mock):
+    media_id, job_id = submit(app_client, queue, "member_v", "ws_verified", long_video())
+    handler()(job_id, store, provider)
+    assert signed_post(app_client, {"media_id": media_id, "frames": [{"index": 0}]}).status_code == 422
+    assert media_of(app_client, "member_v", "ws_verified", media_id)["status"] == "pending"
+    assert store.get_scores(media_id) is None
 
 
 # ---- required by the brief --------------------------------------------------------------------
