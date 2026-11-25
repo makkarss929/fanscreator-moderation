@@ -1,0 +1,38 @@
+# Worker killed after the provider scored a video, before the result was saved
+# (scripts/crash_after_scoring_demo.sh, FAULT_INJECT=after_score), 2026-11-25T19:08Z
+# JOB_LEASE_SECONDS=10 QUEUE_VISIBILITY_SECONDS=20, so the redelivery comes after 20 s, not 120 s
+
+================ PROVIDER_IDEMPOTENT=false
+uploaded video 0fc0ed50 (60 frames)
+decision:          held provider_result_lost
+worker restarts:   1
+mock /_stats:      {"calls":{"0fc0ed50f31d447c9bfbb7cd78263cb0":1}}
+billed frames:     1
+worker log:
+   {"event": "job_delivered", "job": "8c06e0ca", "delivery": 1}
+   {"event": "job_started", "job": "8c06e0ca", "attempt": 1, "after_crash": false}
+   {"event": "fault_injected", "job": "8c06e0ca", "attempt": 1, "point": "after_score", "exit_code": 137}
+   {"event": "worker_started"}
+   {"event": "jobs_redelivered", "requeued": 1}
+   {"event": "job_delivered", "job": "8c06e0ca", "delivery": 2}
+   {"event": "job_started", "job": "8c06e0ca", "attempt": 2, "after_crash": true}
+   {"event": "provider_result_lost", "job": "8c06e0ca", "attempt": 2}
+   {"event": "media_held", "job": "8c06e0ca", "attempt": 2, "reasons": ["provider_result_lost"]}
+
+================ PROVIDER_IDEMPOTENT=true
+uploaded video 68a2fa90 (60 frames)
+decision:          published 
+worker restarts:   1
+mock /_stats:      {"calls":{"68a2fa906c334cc6b8e33b8475b792cc":1}}
+billed frames:     1
+worker log:
+   {"event": "job_delivered", "job": "540b22ec", "delivery": 1}
+   {"event": "job_started", "job": "540b22ec", "attempt": 1, "after_crash": false}
+   {"event": "fault_injected", "job": "540b22ec", "attempt": 1, "point": "after_score", "exit_code": 137}
+   {"event": "worker_started"}
+   {"event": "jobs_redelivered", "requeued": 1}
+   {"event": "job_delivered", "job": "540b22ec", "delivery": 2}
+   {"event": "job_started", "job": "540b22ec", "attempt": 2, "after_crash": true}
+   {"event": "provider_scored", "job": "540b22ec", "attempt": 2}
+   {"event": "media_decided", "job": "540b22ec", "attempt": 2, "status": "published", "reasons": []}
+

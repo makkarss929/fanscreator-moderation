@@ -40,6 +40,8 @@ services:
       QUEUE_VISIBILITY_SECONDS: ${QUEUE_VISIBILITY_SECONDS:-120}   # unacked jobs come back after this
       QUEUE_FAIR: ${QUEUE_FAIR:-true}         # false only for the workload's "before" run
       MAINTENANCE_SECONDS: ${MAINTENANCE_SECONDS:-10}
+      PROVIDER_IDEMPOTENT: ${PROVIDER_IDEMPOTENT:-false}   # true only if the provider honours Idempotency-Key
+      FAULT_INJECT: ${FAULT_INJECT:-}         # test only: scripts/crash_after_scoring_demo.sh
       # Used only by the test suite when it runs inside compose
       STORE: pg
       MOCK_URL: http://mock:8001

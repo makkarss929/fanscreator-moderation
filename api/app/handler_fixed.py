@@ -22,7 +22,7 @@ The prompt check (rule 4, symptom 3) and the review-queue error (symptom 5) are 
 import time
 from dataclasses import dataclass
 
-from . import realmedia, vision
+from . import faults, realmedia, vision
 from .log import event
 from .provider import (ProviderInProgress, ProviderMalformed, ProviderRateLimited, ProviderRejected,
                        ProviderServerError, ProviderTimeout, ProviderUnavailable)
@@ -114,6 +114,7 @@ def run_job(job_id: str, store, provider, policy: Policy = Policy(), breaker=Non
     for call in range(1, attempts + 1):
         try:
             result = provider.score(media["id"], to_send)
+            faults.maybe_crash("after_score", **ctx)   # test only: the crash between scoring and saving
             break
         except ProviderRejected as exc:
             event("provider_failed", kind="rejected", error=str(exc), call=call, retry=False, **ctx)

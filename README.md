@@ -138,6 +138,56 @@ Every `MAINTENANCE_SECONDS` (10 s), one worker, holding a Redis lock, runs these
 | **Crash between scoring and saving.** The redelivered job paid again (seen in item 8's demo). | The worker records "call started" (`jobs.provider_called_at`) before the first paid call. A redelivered job that finds it set but no saved result is held as `provider_result_lost`, not sent again. With `PROVIDER_IDEMPOTENT=true` it's re-sent instead, because the key makes the repeat free. | Rule 8, without giving up rule 5: a human decides, and nothing is published unchecked. |
 | **Job never reached Redis.** The enqueue failed after the job was saved. | The API still answers `202`, because the job is saved, and logs `enqueue_failed`. Jobs still `queued` without `enqueued_at` after `ENQUEUE_GRACE_SECONDS` (30 s) are put on the queue. So are `running` jobs whose lease ran out more than twice the queue deadline ago, which happens when Redis loses its data. | The job claim makes a duplicate delivery harmless. |
 
+### A worker dies after the provider scored a video, before the result was saved
+
+`scripts/crash_after_scoring_demo.sh` (`evidence/08_crash_after_scoring.txt`) makes the crash happen at
+exactly that point, in the real stack:
+- `FAULT_INJECT=after_score` is a test-only hook (`app/faults.py`), off by default. It ends the
+  worker process with `os._exit(137)` the moment the provider has answered.
+- No `finally` block, heartbeat or write runs after that, as with a kill. A real `SIGKILL` can't be
+  used: the worker is PID 1 in its container, and the kernel ignores a `SIGKILL` that PID 1 sends
+  itself.
+- Docker's restart policy starts a new worker process.
+
+| | Default (`PROVIDER_IDEMPOTENT=false`) | `PROVIDER_IDEMPOTENT=true` |
+|---|---|---|
+| Crash | `fault_injected` after the provider answered; the worker restarts (`RestartCount` 1) | same |
+| Redelivery | unacked, so it's back after the 20 s queue deadline (`delivery: 2`); claimed again because the lease expired (`after_crash: true`) | same |
+| What the new attempt finds | "call started" recorded, no saved result | same |
+| Outcome | **held, `provider_result_lost`**: a reviewer decides | re-sent with the same `Idempotency-Key`; the provider answers from its stored result, and the video is **published** |
+| Paid calls / billed frames | 1 / 1 | 1 / 1 |
+
+Before item 9, the redelivered job simply called again, and the provider billed the same video twice
+(item 8's first crash run). The in-process tests in `test_recovery.py` cover the same point, plus
+the crash before any call (re-run normally) and the crash after saving (decided from the saved
+result, `test_fixed.py`).
+
+**What this proves:**
+- A real worker process can die between the provider's answer and the database write, losing
+  everything in its memory, and the job is still not lost. Redis's processing list brings it back,
+  and the lease in Postgres lets exactly one new attempt claim it.
+- The new attempt can tell that a call may already have been billed, and doesn't pay again unless the
+  provider is known to deduplicate.
+- Nothing is published unchecked on the way, and the state that matters is in Postgres and Redis,
+  which run in separate containers and survive the worker.
+
+**What it doesn't prove:**
+- **Other crash points.** This is one crash point, chosen on purpose, not random kills. The SIGKILL
+  burst in item 8 adds a random point, but neither is a soak test.
+- **Machine crashes.** A host or VM failure takes Redis and Postgres down too. Redis here has no
+  append-only file, so `q:processing` can be lost. The sweeper then re-queues `running` jobs after
+  twice the queue deadline, which is tested in-process, not with a real Redis restart.
+- **A paused worker, not a dead one.** A worker stopped by a long GC pause or `SIGSTOP` that resumes
+  after its lease ran out can race the redelivered attempt. The first-write-wins result and
+  pending-only decisions keep the decision consistent, but both may call the provider. The heartbeat
+  makes this unlikely but not impossible.
+- **Real provider billing.** The stand-in bills when it answers. A real provider may bill a call
+  whose answer never arrived, may or may not honour `Idempotency-Key`, and may keep keys for limited
+  time.
+- **Two workers.** The demo runs one worker. Two deliveries of the same job running at once are
+  covered by `test_symptom_4` (two threads, against Postgres in compose, billed once), not by a crash
+  run with two worker processes.
+
 ### Circuit breaker: the queue keeps moving during an outage (`api/app/breaker.py`)
 
 Without it, every job spent its retries on a dead provider: 3 calls plus back-off is about 4.5 s with

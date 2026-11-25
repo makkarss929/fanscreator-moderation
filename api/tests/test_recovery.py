@@ -345,3 +345,11 @@ def test_batches_stop_when_the_circuit_opens_again(app_client, queue, store, pro
     breaker.failure()                                 # ... then the provider fails again
     assert recovery.run()["recovery"] == "circuit open"
     assert store.outage_held(max_rescreens=3) == ids[1:]  # untouched, budget intact
+
+
+def test_the_crash_hook_does_nothing_unless_switched_on(monkeypatch):
+    from app import faults
+    monkeypatch.delenv("FAULT_INJECT", raising=False)
+    faults.maybe_crash("after_score")                 # returns: the test process is still here
+    monkeypatch.setenv("FAULT_INJECT", "something_else")
+    faults.maybe_crash("after_score")
