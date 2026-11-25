@@ -101,9 +101,13 @@ def client(store, provider, queue):
     return TestClient(create_app(store, provider, queue, settings), raise_server_exceptions=False)
 
 
+# Short back-offs keep the suite fast; the retry counts and logic are the production ones.
+TEST_SETTINGS = dict(retry_backoff=0.02, max_backoff=0.1)
+
+
 @pytest.fixture
 def run_job():
-    return load_handler(HANDLER, Settings(handler=HANDLER))
+    return load_handler(HANDLER, Settings(handler=HANDLER, **TEST_SETTINGS))
 
 
 def as_user(user_id: str, workspace_id: str) -> dict:

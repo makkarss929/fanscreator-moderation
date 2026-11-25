@@ -13,7 +13,10 @@ class Settings:
     webhook_secret: str = "dev-secret-change-me"
     handler: str = "broken"                # broken (reproduces the incident) | fixed
 
-    # Fixed handler: job leases
+    # Fixed handler: provider retries and job leases
+    max_attempts: int = 3                  # provider calls per job before the media is held
+    retry_backoff: float = 0.5             # seconds, doubled after each failed call
+    max_backoff: float = 5.0               # cap, also applied to a provider's Retry-After
     lease_seconds: float = 60.0            # a running job whose lease expired may be claimed again
 
     @classmethod
@@ -28,5 +31,8 @@ class Settings:
             callback_url=e("PROVIDER_CALLBACK_URL", cls.callback_url),
             webhook_secret=e("PROVIDER_WEBHOOK_SECRET", cls.webhook_secret),
             handler=e("HANDLER", cls.handler),
+            max_attempts=int(e("PROVIDER_MAX_ATTEMPTS", cls.max_attempts)),
+            retry_backoff=float(e("PROVIDER_RETRY_BACKOFF_SECONDS", cls.retry_backoff)),
+            max_backoff=float(e("PROVIDER_MAX_BACKOFF_SECONDS", cls.max_backoff)),
             lease_seconds=float(e("JOB_LEASE_SECONDS", cls.lease_seconds)),
         )

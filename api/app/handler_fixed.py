@@ -3,26 +3,37 @@
   claim        one runner per job; a redelivery while the first attempt runs is skipped (rule 8, symptom 4)
   reuse        a provider result already saved is decided from, never paid for again    (rule 8)
   every frame  all frames go to the provider, not just the first 8                      (rule 9, symptom 2)
-  fail closed  no usable answer from the provider means held, never published    (rule 5, symptom 1)
+  retries      timeouts, 429s, 5xx, connection errors and malformed answers are retried
+               up to max_attempts calls, with backoff; a 429's Retry-After is respected
+  fail closed  no decision after the last attempt means held, never published          (rule 5, symptom 1)
   save first   the provider result is stored before deciding, so a crash after scoring
                loses nothing: the redelivered job decides from the stored result
 
 The prompt check (rule 4, symptom 3) is in main.py.
 """
+import time
 from dataclasses import dataclass
 
 from .log import event
-from .provider import ProviderError
+from .provider import (ProviderMalformed, ProviderRateLimited, ProviderRejected, ProviderServerError,
+                       ProviderTimeout, ProviderUnavailable)
 from .rules import decide
 
 
 @dataclass(frozen=True)
 class Policy:
+    max_attempts: int = 3
+    retry_backoff: float = 0.5
+    max_backoff: float = 5.0
     lease_seconds: float = 60.0
 
     @classmethod
     def from_settings(cls, settings) -> "Policy":
-        return cls(lease_seconds=settings.lease_seconds)
+        return cls(settings.max_attempts, settings.retry_backoff, settings.max_backoff, settings.lease_seconds)
+
+
+RETRY_KINDS = {ProviderTimeout: "timeout", ProviderUnavailable: "unreachable", ProviderRateLimited: "rate_limited",
+               ProviderServerError: "server_error", ProviderMalformed: "malformed"}
 
 
 def run_job(job_id: str, store, provider, policy: Policy = Policy()) -> str:
@@ -50,11 +61,21 @@ def run_job(job_id: str, store, provider, policy: Policy = Policy()) -> str:
         return "done"
 
     frames = media["doc"]["frames"]
-    try:
-        result = provider.score(media["id"], frames)
-    except ProviderError as exc:
-        event("provider_failed", error=str(exc), **ctx)
-        return _hold_and_fail(store, job_id, media, ["provider_unavailable"], ctx)
+    result = None
+    for call in range(1, policy.max_attempts + 1):
+        try:
+            result = provider.score(media["id"], frames)
+            break
+        except ProviderRejected as exc:
+            event("provider_failed", kind="rejected", error=str(exc), call=call, retry=False, **ctx)
+            return _hold_and_fail(store, job_id, media, ["provider_rejected"], ctx)
+        except tuple(RETRY_KINDS) as exc:
+            kind = RETRY_KINDS[type(exc)]
+            last = call == policy.max_attempts
+            event("provider_failed", kind=kind, error=str(exc), call=call, retry=not last, **ctx)
+            if last:
+                return _hold_and_fail(store, job_id, media, [f"provider_unavailable:{kind}"], ctx)
+            time.sleep(_backoff(policy, call, exc))
 
     if result["status"] == "processing":
         event("awaiting_callback", frames=len(frames), **ctx)
@@ -88,3 +109,9 @@ def _hold_and_fail(store, job_id, media, reasons, ctx) -> str:
         event("media_held", reasons=reasons, **ctx)
     store.finish_job(job_id, "failed")
     return "held"
+
+
+def _backoff(policy: Policy, call: int, exc: Exception) -> float:
+    if isinstance(exc, ProviderRateLimited) and exc.retry_after is not None:
+        return min(exc.retry_after, policy.max_backoff)
+    return min(policy.retry_backoff * 2 ** (call - 1), policy.max_backoff)

@@ -7,6 +7,7 @@ from fastapi.testclient import TestClient
 from app import handler_fixed
 from app.config import Settings
 from app.main import create_app
+from app.provider import ProviderRejected, ProviderServerError
 
 from .conftest import as_user
 from .docs import clean_image, frame, video
@@ -16,7 +17,8 @@ SAFE = {"minor": 0.01, "sexual_violence": 0.01, "bestiality": 0.01, "self_harm":
 
 
 def handler(**policy):
-    return functools.partial(handler_fixed.run_job, policy=handler_fixed.Policy(**policy))
+    settings = dict(retry_backoff=0.02, max_backoff=0.1)
+    return functools.partial(handler_fixed.run_job, policy=handler_fixed.Policy(**{**settings, **policy}))
 
 
 @pytest.fixture
@@ -37,6 +39,21 @@ def media_of(client, user, workspace, media_id):
 def scored(count, overrides=None):
     overrides = overrides or {}
     return [{"index": i, "scores": {**SAFE, **overrides.get(i, {})}} for i in range(count)]
+
+
+class CountingProvider:
+    """Wraps a provider and counts score() calls, including failed ones the mock does not record."""
+
+    def __init__(self, inner, script=()):
+        self.inner, self.script, self.calls = inner, list(script), 0
+
+    def score(self, media_id, frames):
+        self.calls += 1
+        if self.script:
+            step = self.script.pop(0)
+            if isinstance(step, Exception):
+                raise step
+        return self.inner.score(media_id, frames)
 
 
 # ---- 1. prompt check --------------------------------------------------------------------------
@@ -137,6 +154,39 @@ def test_4_a_crash_after_saving_the_result_reuses_it_without_paying_again(
     assert handler()(job_id, store, provider) == "done"                # the redelivered job
     assert media_of(app_client, "member_u", "ws_unverified", media_id)["status"] == "published"
     assert mock.get("/_stats").json()["calls"] == {media_id: 1}
+
+
+# ---- 5. fail closed after limited retries -----------------------------------------------------
+
+@pytest.mark.parametrize("mode,kind", [("timeout", "timeout"), ("rate_limit", "rate_limited"),
+                                       ("error", "server_error"), ("malformed", "malformed")])
+def test_5_each_failure_kind_is_retried_up_to_the_limit_then_held(app_client, queue, store, provider, mock,
+                                                                  mode, kind):
+    mock.post("/_control", json={"mode": mode, "delay_ms": 0})
+    counting = CountingProvider(provider)
+    media_id, job_id = submit(app_client, queue, "member_v", "ws_verified", clean_image())
+    assert handler(max_attempts=3)(job_id, store, counting) == "held"
+    assert counting.calls == 3
+    body = media_of(app_client, "member_v", "ws_verified", media_id)
+    assert body["status"] == "held" and body["reasons"] == [f"provider_unavailable:{kind}"]
+    assert store.get_job(job_id)["state"] == "failed"
+
+
+def test_5_a_provider_that_recovers_during_the_retries_gives_a_normal_decision(
+        app_client, queue, store, provider, mock):
+    counting = CountingProvider(provider, script=[ProviderServerError("500"), ProviderServerError("500")])
+    media_id, job_id = submit(app_client, queue, "member_v", "ws_verified", clean_image())
+    assert handler(max_attempts=3)(job_id, store, counting) == "done"
+    assert counting.calls == 3
+    assert media_of(app_client, "member_v", "ws_verified", media_id)["status"] == "published"
+
+
+def test_5_a_rejected_request_is_not_retried(app_client, queue, store, provider):
+    counting = CountingProvider(provider, script=[ProviderRejected("400")])
+    media_id, job_id = submit(app_client, queue, "member_v", "ws_verified", clean_image())
+    assert handler(max_attempts=3)(job_id, store, counting) == "held"
+    assert counting.calls == 1
+    assert media_of(app_client, "member_v", "ws_verified", media_id)["reasons"] == ["provider_rejected"]
 
 
 # ---- required by the brief --------------------------------------------------------------------
