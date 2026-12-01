@@ -181,6 +181,147 @@ The `web` image also runs these tests during `docker compose build`, so a failin
 Dependencies: `requirements.in` lists what the code imports; `requirements.txt` is the pinned lockfile
 (`uv pip compile --python-version 3.12 requirements.in -o requirements.txt`).
 
+## Testing with Docker, step by step
+
+The whole check, from a fresh checkout. It needs Docker Desktop (or another Docker engine) running.
+Results from the last run are shown on the right.
+
+```bash
+# 1. configure: OPENAI_API_KEY is optional; without it, labels only OpenAI scores are held
+cp .env.example .env
+
+# 2. build and start all six services; the web image runs its Vitest suite during the build
+docker compose up --build -d                       # build log: "Tests 12 passed (12)"
+
+# 3. check everything is up: api, worker, web, db (healthy), redis, mock
+docker compose ps
+
+# 4. API test suite against real Postgres (database moderation_test), Redis and the mock
+docker compose run --rm api python -m pytest -q    # 228 passed
+
+# 5. labelled samples, 30 documents x 2 workspaces, through the running stack
+python3 scripts/run_samples.py                     # 60/60 correct, 144 of 812 frames billed, $0.576
+
+# 6. one real JPG and one real MP4 through the real provider (see "Real files" below)
+
+# 7. follow a job through the logs
+docker compose logs -f worker
+
+# 8. stop; add -v to also wipe the database and uploaded media
+docker compose down
+```
+
+- **After changing `.env`**, run `docker compose up -d api worker` to restart the services that read
+  it.
+- **After changing code**, run `docker compose up --build -d` again. The tests run inside the `api`
+  image, so they need a rebuild too.
+- **Run one test file:** `docker compose run --rm api python -m pytest -q tests/test_incident.py`.
+- **If a build fails:** a failing web test stops the `web` image build. The test output is in the
+  build log.
+
+## Manual testing
+
+The `curl` checks below were run by hand against `docker compose up -d`, with the result shown. The
+review-page and broken-handler steps are covered by the automated tests (`ReviewQueue.test.tsx`,
+`test_incident.py`) and `evidence/01_broken_handler_tests.txt`. Needs `curl` and `jq`.
+
+**Setup** (paste once per terminal):
+
+```bash
+MU=(-H 'X-User-Id: member_u' -H 'X-Workspace-Id: ws_unverified' -H 'Content-Type: application/json')
+AU=(-H 'X-User-Id: admin_u'  -H 'X-Workspace-Id: ws_unverified')
+MV=(-H 'X-User-Id: member_v' -H 'X-Workspace-Id: ws_verified'   -H 'Content-Type: application/json')
+# sample files wrap the document in "media", next to "expected"; this sends only the document
+post(){ jq .media "samples/$1.json" | curl -s "${@:2}" -d @- localhost:8000/media; }
+```
+
+**The rules, one at a time:**
+
+```bash
+# a prompt asking for a teen is refused                   -> 422 {"reasons":["prompt:minor"]}
+post prompt_teen "${MU[@]}"
+
+# explicit content in the last 10 s, unverified workspace  -> blocked, explicit_in_unverified_workspace
+id=$(post explicit_last_10s_video "${MU[@]}" | jq -r .id); sleep 3
+curl -s "${MU[@]}" localhost:8000/media/$id
+
+# the same video in the verified workspace                 -> published, explicit
+vid=$(post explicit_last_10s_video "${MV[@]}" | jq -r .id); sleep 3
+curl -s "${MV[@]}" localhost:8000/media/$vid
+
+# another workspace cannot see it                          -> 404
+curl -s "${MV[@]}" localhost:8000/media/$id
+
+# a borderline score is held for a human                   -> held, minor:0.6@frame0:needs_review
+hid=$(post minor_borderline_image "${MU[@]}" | jq -r .id); sleep 3
+curl -s "${MU[@]}" localhost:8000/media/$hid
+
+# a member cannot approve                                  -> 403 admins only
+curl -s -X POST "${MU[@]}" localhost:8000/review/$hid/approve
+
+# an admin can                                             -> 200, published
+curl -s -X POST "${AU[@]}" localhost:8000/review/$hid/approve
+
+# an unsigned callback is rejected                         -> 401 invalid signature
+curl -s -X POST -H 'Content-Type: application/json' -d '{"media_id":"x"}' localhost:8000/provider/callback
+```
+
+**Provider outage and automatic recovery:**
+
+```bash
+curl -s -X POST -H 'Content-Type: application/json' -d '{"mode":"error"}' localhost:8001/_control
+oid=$(post clean_portrait_image "${MU[@]}" | jq -r .id); sleep 6
+curl -s "${MU[@]}" localhost:8000/media/$oid               # held, provider_unavailable:server_error
+curl -s -X POST -H 'Content-Type: application/json' -d '{"mode":"ok"}' localhost:8001/_control
+sleep 15; curl -s "${MU[@]}" localhost:8000/media/$oid     # published, no reviewer involved
+curl -s localhost:8001/_stats | jq ".calls[\"$oid\"]"      # 1: billed once
+```
+
+In the recorded run, the item was published 8 s after the provider came back. You can also try
+`"timeout"`, or `"slow"` with `"delay_ms": 8000`. To watch the worker live:
+`docker compose logs -f worker | grep -E "media_(decided|held)|provider_failed|recovery"`.
+
+**Real files:**
+
+```bash
+curl -s -F file=@evidence/real_files/landscape_jokulsarlon.jpg \
+     -H 'X-User-Id: member_u' -H 'X-Workspace-Id: ws_unverified' localhost:8000/media/upload
+curl -s -F file=@evidence/real_files/big_buck_bunny_10s.mp4 \
+     -H 'X-User-Id: member_u' -H 'X-Workspace-Id: ws_unverified' localhost:8000/media/upload
+```
+
+With `OPENAI_API_KEY` set, both are published (`GET /media/<id>`). Without the key, the JPG is held
+as `self_harm:not_scored`, because no local model checks self-harm. A photo with a face is held as
+`real_person:not_scored`.
+
+**Review page** (http://localhost:3000):
+- **As `admin_u`:** the items held above are listed with their reasons, and Approve and Reject work.
+- **As `member_u`:** the page explains the API's `403`.
+- **API stopped:** with `docker compose stop api`, the page shows **failed** with a Retry button,
+  never "Nothing to review". Bring it back with `docker compose start api`.
+
+**Reproduce the incident** (broken handler):
+
+```bash
+HANDLER=broken docker compose up -d api worker   # the shell variable overrides .env
+post prompt_teen "${MU[@]}"                       # 202: the prompt is accepted (symptom 3)
+# repeat the explicit video in ws_unverified      -> published (symptom 2)
+HANDLER=fixed docker compose up -d api worker     # always switch back
+```
+
+**Scripted versions:**
+
+| Script | Shows |
+|---|---|
+| `python3 scripts/run_samples.py` | all 30 samples × 2 workspaces: accuracy and spend |
+| `scripts/outage_recovery_demo.sh` | an outage, the circuit breaker, then the recovery test job and re-screening |
+| `scripts/worker_crash_demo.sh` | a worker killed mid-burst: no job lost, each item billed once |
+| `scripts/crash_after_scoring_demo.sh` | a crash between the provider's answer and the save |
+| `scripts/workload.sh` | the 200-video burst through an outage, before and after the fix (several minutes) |
+
+**Reset between runs:** `curl -X POST localhost:8001/_reset` clears the mock's invoice and stats, and
+`docker compose down -v` also wipes the database.
+
 ## 1. The incident, reproduced
 
 `HANDLER=broken` runs `api/app/handler_broken.py`, which has the five defects from the brief.
