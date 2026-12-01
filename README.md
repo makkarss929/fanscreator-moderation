@@ -27,6 +27,118 @@ curl -H 'X-User-Id: member_u' -H 'X-Workspace-Id: ws_unverified' localhost:8000/
 Seeded on startup: `ws_verified` (admin_v, member_v) and `ws_unverified` (admin_u, member_u).
 Callers are identified by the `X-User-Id` and `X-Workspace-Id` headers.
 
+## Architecture
+
+### Services (`docker-compose.yml`)
+
+```mermaid
+flowchart LR
+    browser["Moderator browser"]
+    caller["Client or grader checks<br/>X-User-Id + X-Workspace-Id"]
+    openai["OpenAI omni-moderation<br/>optional, needs OPENAI_API_KEY"]
+
+    subgraph compose["docker compose up"]
+        web["web :3000<br/>React + TypeScript review page<br/>nginx forwards /api/* to api"]
+        api["api :8000 · FastAPI<br/>auth by headers, prompt check,<br/>review routes, signed callback"]
+        worker["worker · python -m app.worker<br/>screening handler, circuit breaker,<br/>recovery sweeps, ONNX models"]
+        db[("Postgres<br/>workspaces, users, media,<br/>jobs, provider_results")]
+        redis[("Redis<br/>fair queue: q:ws:*, q:ring,<br/>q:processing, q:dead<br/>breaker state")]
+        vol[["media volume<br/>originals + 1 fps frame JPEGs"]]
+        mock["mock :8001 · paid-API stand-in<br/>/v1/score, /_control,<br/>/_stats, /_invoice"]
+    end
+
+    browser --> web --> api
+    caller --> api
+    api -- "media + job rows" --> db
+    api -- "enqueue per workspace" --> redis
+    api -- "uploaded file" --> vol
+    redis <-- "pop, heartbeat, ack" --> worker
+    worker <-- "claim, lease, scores, decision" --> db
+    worker -- "decode + local models" --> vol
+    worker -- "test documents:<br/>sent frames, Idempotency-Key" --> mock
+    worker -- "real files: sent frames" --> openai
+    mock -. "202, then HMAC-signed callback<br/>for videos over 30 frames" .-> api
+```
+
+- **api** and **worker** are the same image (`api/`). The API only accepts work: it checks the prompt,
+  saves the media and a job in Postgres, and puts the job on Redis. It never calls a provider itself.
+- **worker** does all screening. It is the only service that talks to a provider, and it runs the
+  recovery checks between jobs (`app/recovery.py`).
+- **Postgres** holds everything that must survive a crash: the decision, the job lease, "provider
+  call started", and the provider's answer (`provider_results`, first write wins).
+- **Redis** holds only the queue and the circuit breaker. If it loses its data, the recovery sweep
+  re-queues jobs from Postgres.
+- **Provider adapter** (`MODERATION_PROVIDER`). With `real`, real files go to the self-hosted models
+  (plus OpenAI when a key is set), and test documents go to the paid-API mock on :8001. With `mock`,
+  everything goes to :8001.
+
+### One media item, from request to decision
+
+```mermaid
+flowchart TD
+    A["POST /media: JSON test document<br/>POST /media/upload: JPG, PNG or MP4"] --> P{"Generation prompt allowed?<br/>prompts.check_prompt"}
+    P -- "refused" --> R["422 with reasons<br/>nothing stored, queued or scored"]
+    P -- "allowed or no prompt" --> S["Postgres: media pending + job queued<br/>Redis: job on its workspace's list<br/>202 pending"]
+    S --> Q["Worker pops a job<br/>workspaces take turns"]
+    Q --> C{"claim_job<br/>lease in Postgres"}
+    C -- "already running or finished" --> DUP["skipped: duplicate delivery"]
+    C -- "claimed" --> F{"Real file?"}
+    F -- "yes" --> V["realmedia.prepare<br/>decode at 1 fps, compute signals:<br/>faces, age, NSFW, phash, motion"]
+    F -- "no" --> SV
+    V --> SV{"Provider result<br/>already saved?"}
+    SV -- "yes, e.g. after a crash" --> DEC
+    SV -- "no" --> PL["screening.plan over every frame<br/>clear: decided locally<br/>low risk: one frame per shot<br/>uncertain: sent unless a repeat"]
+    PL -- "nothing to send" --> DEC
+    PL -- "frames to send" --> LOST{"Earlier attempt called<br/>the provider, then crashed?"}
+    LOST -- "yes" --> H2["held: provider_result_lost"]
+    LOST -- "no" --> BR{"Circuit breaker"}
+    BR -- "open" --> H["held: provider_unavailable<br/>re-screened after recovery"]
+    BR -- "closed or probe" --> CALL["provider.score: one call per item<br/>retries with backoff, Retry-After"]
+    CALL -- "timeout, 429, 5xx or malformed,<br/>retries used up" --> H
+    CALL -- "202 for a long video" --> CB["signed callback<br/>POST /provider/callback"]
+    CALL -- "200" --> SAVE["save_scores<br/>first write wins"]
+    CB --> SAVE
+    SAVE --> DEC["rules.decide<br/>prohibited at 0.8 or more: blocked<br/>0.5 to 0.8 or unscored: held<br/>explicit: verified only"]
+    DEC --> OUT["published, held or blocked<br/>applied only if still pending"]
+```
+
+### Media status
+
+```mermaid
+stateDiagram-v2
+    [*] --> pending: upload or generation accepted
+    pending --> published: every frame safe, or explicit in a verified workspace
+    pending --> blocked: prohibited label 0.8 or more, or explicit in an unverified workspace
+    pending --> held: score 0.5 to 0.8, unscored label, provider down, crash mid-call, callback timeout
+    held --> pending: automatic re-screen of outage holds, at most 3 times
+    held --> published: admin approves
+    held --> blocked: admin rejects
+```
+
+No path leads from `pending` to `published` without a decision from `rules.decide`. A provider
+failure, a worker crash or an unknown label always ends in `held`.
+
+### Code map (`api/app/`)
+
+| Module | Responsibility |
+|---|---|
+| `main.py` | Routes, header auth, workspace isolation (`404` for other workspaces), prompt refusal, `/review` `503` on failure, callback signature check |
+| `prompts.py` | Generation-prompt check: normalisation, leetspeak folding, age and term patterns |
+| `taskqueue.py` | Redis queue: workspaces take turns, processing list with redelivery deadline, dead letters; each move is one Lua script |
+| `worker.py` | Pop, heartbeat (queue deadline + DB lease), run the handler, fail closed, ack |
+| `handler_fixed.py` | Claim, prepare real files, reuse saved result, plan, breaker, retries, save, decide, callback |
+| `handler_broken.py` | The incident's five defects (`HANDLER=broken`) |
+| `screening.py` | The cheap local pass: classifies every frame, groups shots by `phash`, picks the frames to send |
+| `rules.py` | The brief's rules as one pure function: `blocked`, `held` or `published` |
+| `breaker.py` | Circuit breaker shared through Redis: closed, open, one probe |
+| `recovery.py` | Re-screens outage holds after a test job, times out lost callbacks, re-queues lost jobs |
+| `provider.py` | Paid-API adapter (`MockPaidProvider`), error kinds, `build_provider` |
+| `provider_real.py` | `CascadeProvider` → `RealProvider` (self-hosted scores + OpenAI), per-label coverage |
+| `vision.py`, `realmedia.py` | File sniffing, 1 fps decode, YuNet faces, InsightFace age, NSFW ViT, `phash`, skin, motion |
+| `store.py` | Postgres schema and every conditional write: claims, leases, first-write-wins scores, pending-only decisions |
+| `signing.py` | HMAC-SHA256 verification of `X-Signature` |
+| `faults.py` | Test-only crash hook (`FAULT_INJECT=after_score`) |
+
 ## Review queue page
 
 http://localhost:3000, one page in React + TypeScript (`web/`), served by nginx, which forwards
